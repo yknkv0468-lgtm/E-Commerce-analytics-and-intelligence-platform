@@ -490,36 +490,22 @@ function estimator() {
     field("freight", "Freight (R$)", 23, 0, 1500) +
     '</div><button type="reset">Reset example</button></form></section>' +
     `<section class="result"><h2>Late delivery risk</h2>
-<label>Score to explain<select id="mode"><option value="raw">Original probability</option><option value="cal">Platt calibrated</option></select></label>
 <strong id="score" aria-live="polite"></strong><div id="decision"></div>
-<hr><small id="comparison"></small><p>Calibration overestimated later delays. Treat both scores as exploratory, especially for unusual orders.</p></section></div>
+<hr><p>Estimated chance of arriving after the promised date. Use this as a guide for reviewing orders. Unusual orders may have unreliable estimates.</p></section></div>
 <section><div class="row"><h2>Why this prediction?</h2><span class="pill">SHAP</span></div>
 <p id="equation"></p><div id="drivers"></div>
 <p>Orange increases estimated risk. Teal decreases it. Each value is a change in percentage points (pp) relative to the reference prediction.</p>
-<details><summary>How the explanation works</summary><p>We start with the average selected score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five factors. The exact calculation covers all 32 combinations. Each state is one group and freight is divided by product value. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
+<details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five factors. The exact calculation covers all 32 combinations. Each state is one group and freight is divided by product value. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
 <section><h2>How reliable is this estimate?</h2>
-<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. A lower Brier score means smaller squared probability errors.</p>
-${table(
-  ["Score", "Mean risk", "Brier", "Review cutoff"],
-  [
-    [
-      "Original",
-      pct(m.rawMean, 1),
-      m.rawBrier.toFixed(4),
-      pct(m.rawThreshold, 1),
-    ],
-    ["Platt", pct(m.mean, 1), m.brier.toFixed(4), pct(m.threshold, 1)],
-  ],
-)}
-<p>The cutoff maximized F1 on an earlier validation period. Platt scaling preserves the ranking, so both cutoffs flag the same orders. Scores at or above the cutoff trigger review.</p>
+<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. The cutoff maximized F1 on an earlier validation period. Scores at or above the cutoff trigger review.</p>
 ${table(["Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
 <p>${num(m.metrics.tp)} late orders identified · ${num(m.metrics.fp)} false alerts · ${num(m.metrics.fn)} missed delays</p>
-<details><summary>Training timeline</summary><p>Logistic regression used ${num(m.train)} orders approved before November 2017. Platt scaling used ${num(m.cal)} November–December approvals. F1 tuning used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
+<details><summary>Training timeline</summary><p>Logistic regression used ${num(m.train)} orders approved before November 2017. F1 tuning used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
   );
 }
 // Exact interventional SHAP for five grouped features. Bit i selects this order's
 // value instead of the reference order's value. Average over the sampled orders.
-function explainRisk(m, parts, calibrated) {
+function explainRisk(m, parts) {
   const values = Array.from({ length: 32 }, (_, mask) => {
     let sum = 0;
     for (const ref of m.background) {
@@ -527,7 +513,6 @@ function explainRisk(m, parts, calibrated) {
       parts.forEach((v, i) => {
         z += mask & (1 << i) ? v : ref[i];
       });
-      if (calibrated) z = m.offset + m.slope * z;
       sum += 1 / (1 + Math.exp(-z));
     }
     return sum / m.background.length;
@@ -551,8 +536,7 @@ function predict() {
   if (!form.checkValidity()) {
     $("#score").textContent = "—";
     $("#decision").textContent = "Check the input ranges.";
-    for (const s of ["#comparison", "#drivers", "#equation"])
-      $(s).textContent = "";
+    for (const s of ["#drivers", "#equation"]) $(s).textContent = "";
     return;
   }
   const x = Object.fromEntries(new FormData(form)),
@@ -565,19 +549,14 @@ function predict() {
     w.ratio * ratio,
   ];
   const z = parts.reduce((a, b) => a + b, m.intercept);
-  const raw = 1 / (1 + Math.exp(-z)),
-    platt = 1 / (1 + Math.exp(-m.offset - m.slope * z));
-  const cal = $("#mode").value === "cal",
-    score = cal ? platt : raw,
-    cut = cal ? m.threshold : m.rawThreshold;
+  const score = 1 / (1 + Math.exp(-z)),
+    cut = m.rawThreshold;
   $("#score").textContent = pct(score, 1);
   $("#decision").textContent =
     (score >= cut ? "Flag for review" : "Below review cutoff") +
     " · F1 cutoff " +
     pct(cut, 1);
-  $("#comparison").textContent =
-    "Original " + pct(raw, 1) + "  ·  Platt " + pct(platt, 1);
-  const { base, phi } = explainRisk(m, parts, cal);
+  const { base, phi } = explainRisk(m, parts);
   const signed = (n) =>
     (n < 0 ? "−" : "+") + Math.abs(100 * n).toFixed(2) + " pp";
   $("#equation").textContent =
@@ -654,10 +633,8 @@ function show() {
   }
   if (screen === 4) enableAsk();
   if (screen === 3) {
-    $("#mode").onchange = predict;
     $("#inputs").oninput = predict;
     $("#inputs").onreset = () => {
-      $("#mode").value = "raw";
       setTimeout(predict, 0);
     };
     $("#inputs").onsubmit = (e) => e.preventDefault();

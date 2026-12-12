@@ -40,7 +40,7 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 1. **[prepare.sql](prepare.sql)** joins products, sellers and English category labels to each order line. It aggregates items, payments and reviews separately before joining to orders. Two items and two payments would create four joined rows if matched directly. The resulting sales table has one row per delivered order.
 2. **[questions.sql](questions.sql)** answers nine questions using a view called selected. The Python script changes its date range for each report. Categories use the actual price of each item. A seller is counted once per order. Shared orders carry the same delivery outcome and rating for all participating sellers. Split payments are assigned to the largest payment part.
 3. **[analyze.py](analyze.py)** reads Olist CSVs with DuckDB, checks totals, prints a pandas summary, and writes a flat Power BI file plus the small web report. Missing ratings (646 orders) and missing delivery outcomes (8) stay blank. Buyer counts use customer_unique_id across purchases.
-4. **[train.py](train.py)** fits logistic regression and a separate Platt calibrator. The inputs are seller state, buyer state, promised days after approval, kilograms and freight divided by item value. The label is actual arrival date later than promised date. Arrival and reviews are excluded from the inputs.
+4. **[train.py](train.py)** fits logistic regression. The inputs are seller state, buyer state, promised days after approval, kilograms and freight divided by item value. The label is actual arrival date later than promised date. Arrival and reviews are excluded from the inputs.
 5. **[segments.py](segments.py)** groups customers with K-Means. **[assistant.py](assistant.py)** prepares the question index and computes answers from each report.
 6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. The browser handles questions locally. No API key is required.
 
@@ -66,7 +66,7 @@ Each answer uses the selected report's calculated values. The assistant shows it
 
 ## Prediction results
 
-Open the [risk estimator](https://olist-sales-delivery.vercel.app/#risk) and switch between original and Platt-calibrated probabilities. The example order scores 7.48% before scaling and 17.43% after. “Original” means the current model before calibration. This version reserves separate time periods for each step, so the coefficients differ from the earlier dashboard.
+Open the [risk estimator](https://olist-sales-delivery.vercel.app/#risk) to see one risk estimate with SHAP contributions. The example order scores 7.48%. Calibration is evaluated in notebook 03 only. This version reserves separate time periods for each step, so the coefficients differ from the earlier dashboard.
 
 | Approval period | Orders | Late share | Use |
 | --- | ---: | ---: | --- |
@@ -77,11 +77,11 @@ Open the [risk estimator](https://olist-sales-delivery.vercel.app/#risk) and swi
 
 April provided time for March deliveries. Only outcomes available before May entered development. The analysis covers eligible single-origin delivered orders with known labels. Earlier orders still in transit at the cutoff are excluded, which can underrepresent long delays.
 
-**Calibration.** Mean predicted risk on later orders was 4.33% before calibration and 11.57% afterwards. Brier error increased from 0.04161 to 0.04721 (lower is better). The calibration period had a much higher late rate. The UI defaults to the original score after this retrospective comparison. Evaluate that choice on fresh data before using it operationally.
+**Calibration.** Mean predicted risk on later orders was 4.33% before calibration and 11.57% afterwards. Brier error increased from 0.04161 to 0.04721 (lower is better). The calibration period had a much higher late rate. Both tuned cutoffs achieved 65.35% classification accuracy and flagged identical orders. The UI retains only the original score because it had lower probability error. Evaluate that choice on fresh data before using it operationally.
 
 **Thresholds.** Without a stated cost per review, we chose F1 to balance precision and recall. The original cutoff was 4.6029% and the calibrated cutoff was 12.7527%. The positive sigmoid preserves ranking and the decisions agree. Validation F1 was 0.267. On later orders the rule caught 709 delays, missed 415 and produced 8,388 false alerts (7.79% precision, 63.08% recall and 0.139 F1). ROC-AUC was 0.690 and average precision was 0.087. Review capacity and costs should guide any real deployment.
 
-**Local SHAP.** Python and JavaScript compute grouped interventional Shapley values directly on the selected probability scale. Each state is treated as one feature. Freight and item value form one ratio. All 32 subsets of the five factors are evaluated against the same 128 sampled training orders. For each factor we average the change across all possible insertion orders. The reference mean plus the five contributions equals the displayed prediction before rounding. The choice of reference matters. Mixing correlated inputs can produce unusual combinations, and contributions do not establish causality.
+**Local SHAP.** Python and JavaScript compute grouped interventional Shapley values directly on the original probability scale. Each state is treated as one feature. Freight and item value form one ratio. All 32 subsets of the five factors are evaluated against the same 128 sampled training orders. For each factor we average the change across all possible insertion orders. The reference mean plus the five contributions equals the displayed prediction before rounding. The choice of reference matters. Mixing correlated inputs can produce unusual combinations, and contributions do not establish causality.
 
 ## Run it
 

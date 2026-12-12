@@ -546,14 +546,6 @@ article {
     font-size: 10px;
   }
 }
-.result select {
-  color: var(--ink);
-  background: white;
-}
-.result label {
-  margin-top: 14px;
-  color: #cfdef4;
-}
 .result strong {
   display: block;
   margin: 8px 0;

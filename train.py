@@ -59,23 +59,14 @@ def evaluate(y, p, threshold):
 
 
 def train(db):
-    fit, cal, tune, test = split(orders(db))
+    fit, _, tune, test = split(orders(db))
     x = features(fit)
-    xc, xv, xt = [
-        features(r).reindex(columns=x.columns, fill_value=0) for r in [cal, tune, test]
+    xv, xt = [
+        features(r).reindex(columns=x.columns, fill_value=0) for r in [tune, test]
     ]
     clf = LogisticRegression(max_iter=1500).fit(x, fit.late)
-    # Platt scaling fits a second sigmoid on held-out raw log odds.
-    scaler = LogisticRegression(C=1e6).fit(clf.decision_function(xc)[:, None], cal.late)
-    slope, offset = scaler.coef_[0, 0], scaler.intercept_[0]
-    assert slope > 0
-
-    def calibrated(rows):
-        return expit(offset + slope * clf.decision_function(rows))
-
-    threshold, _, _ = optimize(tune.late, calibrated(xv))
-    raw = clf.predict_proba(xt)[:, 1]
-    p = calibrated(xt)
+    threshold = optimize(tune.late, clf.predict_proba(xv)[:, 1])[0]
+    p = clf.predict_proba(xt)[:, 1]
     w = dict(zip(x.columns, clf.coef_[0]))
     intercept = clf.intercept_[0]
     # Store only the five score components per sampled order, without IDs.
@@ -86,22 +77,16 @@ def train(db):
     return dict(
         weights=w,
         intercept=intercept,
-        slope=slope,
-        offset=offset,
         train=len(fit),
-        cal=len(cal),
         tune=len(tune),
         test=len(test),
-        threshold=threshold,
-        rawThreshold=optimize(tune.late, clf.predict_proba(xv)[:,1])[0],
+        rawThreshold=threshold,
         auc=roc_auc_score(test.late, p),
         ap=average_precision_score(test.late, p),
         baseline=test.late.mean(),
         late=int(test.late.sum()),
-        rawBrier=brier_score_loss(test.late, raw),
-        brier=brier_score_loss(test.late, p),
-        rawMean=raw.mean(),
-        mean=p.mean(),
+        rawBrier=brier_score_loss(test.late, p),
+        rawMean=p.mean(),
         metrics=evaluate(test.late, p, threshold),
         background=background,
     )
@@ -117,7 +102,7 @@ def parts(w, origin, region, days, kg, ratio):
     ]
 
 
-def explain(model, values, calibrated=True):
+def explain(model, values):
     """Exact grouped interventional SHAP in probability units for this background."""
     from math import comb
 
@@ -125,8 +110,6 @@ def explain(model, values, calibrated=True):
     masks = np.arange(32)[:, None] & (1 << np.arange(5))
     mixed = np.where(masks[:, None, :], values, np.asarray(model["background"]))
     logits = model["intercept"] + mixed.sum(axis=2)
-    if calibrated:
-        logits = model["offset"] + model["slope"] * logits
     v = expit(logits).mean(axis=1)
     phi = np.zeros(5)
     for i in range(5):
