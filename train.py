@@ -1,4 +1,4 @@
-"""Compare on expanding time windows, tune the winner and export the selected estimator."""
+"""Legacy 15-feature baseline only. Notebook 03 now trains the UI model."""
 
 import numpy as np
 import pandas as pd

@@ -454,29 +454,18 @@ function estimator() {
       names.split(" ").map((v, i) => [i + 1, v]),
       initial,
     );
-  const dropdown = (id, label, initial) =>
-    "<label>" +
-    label +
-    '<select name="' +
-    id +
-    '">' +
-    Object.keys(m.weights)
-      .filter((k) => k.startsWith(id + "_"))
-      .map((k) => k.split("_")[1])
-      .map(
-        (code) =>
-          '<option value="' +
-          code +
-          '" ' +
-          (initial === code ? "selected" : "") +
-          ">" +
-          states[code] +
-          " (" +
-          code +
-          ")</option>",
-      )
-      .join("") +
-    "</select></label>";
+
+  const { origins, regions, categories } = m.lookups.ui_options;
+  const dropdown = (key, label, initial) =>
+    options(
+      key,
+      label,
+      (key === "origin" ? origins : regions).map((v) => [
+        v,
+        states[v] + " (" + v + ")",
+      ]),
+      initial,
+    );
   const field = (key, name, value, min, max) =>
     "<label>" +
     name +
@@ -490,76 +479,122 @@ function estimator() {
     value +
     '"></label>';
   return (
-    '<div class="grid"><section><h2>Order details</h2><p>15 predictors · Edit the order or expand the additional assumptions.</p><form id="inputs"><div class="grid equal">' +
+    '<div class="grid"><section><h2>Order details</h2><p>35 predictors · Change an input to update the estimate.</p><form id="inputs"><div class="grid equal">' +
     dropdown("origin", "Seller state", "SP") +
     dropdown("region", "Buyer state", "RJ") +
     field("days", "Days from approval to deadline", 14, 1, 90) +
     field("kg", "Total weight (kg)", 2, 0.01, 100) +
     field("goods", "Item total (R$)", 150, 1, 15000) +
     field("freight", "Freight (R$)", 23, 0, 1500) +
-    '</div><details><summary>Route, basket and history</summary><p>These example inputs stay fixed when you change states. Adjust them to match your order. Distance is straight-line. Use the highest-priced item for category and seller.</p><div class="grid equal">' +
+    '</div><details><summary>Route, basket and history</summary><p>Use the highest-priced item for category and seller. Distance is straight-line and stays fixed when you change states. History uses the last available Olist snapshot per seller and route.</p><div class="grid equal">' +
     field("km", "Distance (km)", 360, 0, 5000) +
     field("volume", "Total volume (cm³)", 5000, 1, 10000000) +
     field("items", "Item count", 1, 1, 100).replace('step="any"', 'step="1"') +
     options(
       "category",
       "Category",
-      Object.keys(m.weights)
-        .filter((k) => k.startsWith("category_"))
-        .map((k) => [k.slice(9), clean(k.slice(9))]),
+
+      categories.map((k) => [k, clean(k)]),
       "health_beauty",
     ) +
     calendar(
       "month",
-      "Purchase month",
+      "Approval month",
       "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
       5,
     ) +
-    calendar("weekday", "Purchase day", "Mon Tue Wed Thu Fri Sat Sun", 1) +
-    field("seller", "Seller late rate (%)", 5, 0, 100) +
-    field("route", "State pair late rate (%)", 5, 0, 100) +
-    '</div><p>Use deliveries in the 60 days before approval. Each rate is 100 × (delays + 1) / (deliveries + 20). With no history, use 5%.</p></details><button type="reset">Reset example</button></form></section>' +
-    `<section class="result"><h2>Late delivery risk</h2>
+    calendar("weekday", "Approval day", "Mon Tue Wed Thu Fri Sat Sun", 1) +
+    options(
+      "seller_id",
+      "Seller history",
+      [
+        ["", "No history"],
+        ...Object.keys(m.lookups.sellers)
+          .sort()
+          .map((id) => [id, id.slice(0, 10)]),
+      ],
+      "",
+    ) +
+    '</div><p id="history"></p></details>' +
+    options(
+      "policy",
+      "Review policy",
+      [
+        ["top10", "Top 10% • focused review"],
+        ["top15", "Top 15% • wider review"],
+        ["top20", "Top 20% • broad review"],
+        ["cost", "Cost rule • R$50 miss / R$5 false alert"],
+      ],
+      "top10",
+    ) +
+    '<button type="reset">Reset example</button></form></section>' +
+    `<section class="result"><h2>Model risk score</h2>
 <strong id="score" aria-live="polite"></strong><div id="decision"></div>
-<hr><p>Estimated chance of arriving after the promised date. Use this as a guide for reviewing orders. Unusual orders may have unreliable estimates.</p></section></div>
+<hr><p>Higher scores indicate a greater risk of missing the promised date. Scores can overestimate actual risk.</p><p id="rule"></p><hr><p id="impact"></p></section></div>
 <section><div class="row"><h2>Why this prediction?</h2><span class="pill">SHAP</span></div>
 <p id="equation"></p><div id="drivers"></div>
 <p>Orange increases estimated risk. Teal decreases it. Each value is a change in percentage points (pp) relative to the reference prediction.</p>
-<details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five groups. The exact calculation covers all 32 combinations. Route combines both states, same-state status and distance. Timing includes promised days, month and weekday. Basket covers weight, volume, category and units. Value combines item total and freight ratio. History combines both late rates. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
-<section><h2>How reliable is this estimate?</h2>
-<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. We selected the most precise cutoff that caught at least half of delays in each validation month. On later orders it caught ${pct(m.metrics.recall,1)} of delays, below that target. Scores at or above the cutoff trigger review.</p>
-${table(["Accuracy", "Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.accuracy, 1), pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
-<p>${num(m.metrics.tp)} late orders identified · ${num(m.metrics.fp)} false alerts · ${num(m.metrics.fn)} missed delays</p>
-<p>The former 11.86% cutoff flagged 1,264 orders. The new cutoff flags 3,805, catching 234 additional delays at the cost of 2,307 more false alerts.</p>
-<p>Predicting every delivery on time would score ${pct(1 - m.baseline, 1)} accuracy and miss all delays.</p>
-<details><summary>How we selected logistic regression</summary>
-<p>We compared ordinary and class-balanced models across four monthly validation folds. Mean average precision measures how well late orders rank near the top.</p>
+<details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five groups. The exact calculation covers all 32 combinations. Route combines both states, same-state status and distance. Timing includes promised days, required speed, approval month and weekday. Basket covers weight, volume, category and units. Value combines item total, freight and their ratio. History includes late rates, transit times, promise buffers and recent order counts. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
+
+<section><h2>How did this policy perform?</h2>
+<p>May–August 2018 · ${num(m.test_size)} orders · ${pct(m.test_rate, 1)} arrived late. The average raw score was ${pct(m.mean_score, 1)}.</p>
+<div id="outcomes"></div>
+<details><summary>Model comparison</summary>
+<p>Four chronological validation folds selected Random Forest (250 trees) by average precision. The notebook refits it on ${num(m.train_size)} orders approved through March and delivered before May 2018. Higher average precision means better ranking of delays.</p>
 ${table(
-  ["Model", "Ordinary", "Balanced"],
-  [
-    ["Logistic regression", "0.0903", "0.0839"],
-    ["Random Forest", "0.0815", "0.0822"],
-    ["XGBoost", "0.0802", "0.0760"],
-  ],
+  ["Training version", "ROC-AUC", "Average precision"],
+  Object.values(m.comparison).map((r, i) => [
+    [
+      "5 predictors",
+      "15 predictors",
+      "35 predictors · earlier fit",
+      "35 predictors · refreshed (in use)",
+    ][i],
+    r.ROC_AUC.toFixed(4),
+    r.PR_AUC_AP.toFixed(4),
+  ]),
 )}
-<p>Testing 12 logistic regression settings selected C = 0.1 (mean average precision 0.0950) with ordinary weights. The final fit used ${num(m.train)} orders approved before December 2017. Cutoff selection used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
+</details></section>`
   );
 }
-// Exact interventional SHAP for five grouped features. Bit i selects this order's
-// value instead of the reference order's value. Average over the sampled orders.
-function explainRisk(m, parts) {
+// The exporter stores a signed feature index, right child and float64
+// threshold (or leaf probability) per node. A left child follows its parent.
+function forestScore(m, row) {
+  let total = 0;
+  const { indices, values, roots } = m;
+  for (let i = 0; i < roots.length; i++) {
+    let j = roots[i],
+      k;
+    while ((k = indices[j * 4]) >= 0) {
+      j = row[k] <= values[2 * j + 1] ? j + 1 : indices[4 * j + 1];
+    }
+    total += values[2 * j + 1];
+  }
+  return total / roots.length;
+}
+function encodeOrder(m, d) {
+  const row = new Float32Array(m.width);
+  for (const key of m.cat_cols) {
+    const i = m.levels[key][d[key]];
+    if (i !== undefined) row[i] = 1;
+  }
+  m.num_cols.forEach((k, i) => (row[m.width - m.num_cols.length + i] = d[k]));
+  return row;
+}
+// Compute the 32 coalitions for exact five-group interventional SHAP.
+function explainRisk(m, row) {
+  const mixed = new Float32Array(m.width);
   const values = Array.from({ length: 32 }, (_, mask) => {
+    if (mask === 31) return forestScore(m, row);
     let sum = 0;
     for (const ref of m.background) {
-      let z = m.intercept;
-      parts.forEach((v, i) => {
-        z += mask & (1 << i) ? v : ref[i];
-      });
-      sum += 1 / (1 + Math.exp(-z));
+      for (let i = 0; i < m.width; i++)
+        mixed[i] = mask & (1 << m.group_index[i]) ? row[i] : ref[i];
+      sum += forestScore(m, mixed);
     }
     return sum / m.background.length;
   });
-  const phi = parts.map((_, i) => {
+  const phi = Object.keys(m.feature_groups).map((_, i) => {
     let delta = 0;
     for (let mask = 0; mask < 32; mask++) {
       if (mask & (1 << i)) continue;
@@ -573,42 +608,152 @@ function explainRisk(m, parts) {
 }
 function predict() {
   const form = $("#inputs"),
-    m = data.model,
-    w = m.weights;
+    m = data.model;
   if (!form.checkValidity()) {
     if (form.querySelector("details :invalid"))
       form.querySelector("details").open = true;
     $("#score").textContent = "—";
     $("#decision").textContent = "Check the input ranges.";
-    for (const s of ["#drivers", "#equation"]) $(s).textContent = "";
+    for (const s of [
+      "#drivers",
+      "#equation",
+      "#history",
+      "#rule",
+      "#impact",
+      "#outcomes",
+    ])
+      $(s).textContent = "";
     return;
   }
-  const x = Object.fromEntries(new FormData(form)),
-    ratio = x.freight / x.goods;
-  const parts = [
-    w["origin_" + x.origin] +
-      w["region_" + x.region] +
-      w.same_state * Number(x.origin === x.region) +
-      w.km * Math.log1p(+x.km),
-    (w.days * x.days) / 10 +
-      w["purchase_month_" + x.month] +
-      w["weekday_" + x.weekday],
-    w.kg * Math.log1p(+x.kg) +
-      w.volume * Math.log1p(+x.volume) +
-      w.items * Math.log1p(+x.items) +
-      w["category_" + x.category],
-    w.ratio * Math.log1p(ratio) + w.goods * Math.log1p(+x.goods),
-    (w.seller_rate * x.seller + w.route_rate * x.route) / 10,
-  ];
-  const z = parts.reduce((a, b) => a + b, m.intercept);
-  const score = 1 / (1 + Math.exp(-z)),
-    cut = m.rawThreshold;
+
+  const x = Object.fromEntries(new FormData(form));
+  for (const k of [
+    "days",
+    "goods",
+    "freight",
+    "items",
+    "kg",
+    "volume",
+    "km",
+    "month",
+    "weekday",
+  ])
+    x[k] = Number(x[k]);
+  const pair = x.origin + "_" + x.region,
+    route = m.lookups.routes[pair],
+    seller = m.lookups.sellers[x.seller_id];
+  const d = {
+    ...m.lookups.defaults,
+    ...route,
+    ...seller,
+    ...x,
+    route_pair: pair,
+    same_state: Number(x.origin === x.region),
+    km_missing: 0,
+    volume_missing: 0,
+    km_per_day: x.km / Math.max(x.days, 1),
+    ratio: x.freight / x.goods,
+    density: x.kg / Math.max(x.volume / 1000, 0.001),
+    kg_per_item: x.kg / x.items,
+    vol_per_item: x.volume / x.items,
+    month_sin: Math.sin((2 * Math.PI * x.month) / 12),
+    month_cos: Math.cos((2 * Math.PI * x.month) / 12),
+    dow_sin: Math.sin((2 * Math.PI * (x.weekday - 1)) / 7),
+    dow_cos: Math.cos((2 * Math.PI * (x.weekday - 1)) / 7),
+    is_weekend: Number(x.weekday >= 6),
+  };
+  for (const name of ["route", "seller"])
+    d["promise_buffer_" + name] = d.days - d[name + "_mean_days_60d"];
+  for (const k of m.num_cols)
+    if (k.startsWith("log_")) d[k] = Math.log1p(Math.max(0, d[k.slice(4)]));
+  $("#history").textContent =
+    "60-day late rates • Route " +
+    pct(d.route_rate, 1) +
+    (route ? "" : " (default)") +
+    " · Seller " +
+    pct(d.seller_rate, 1) +
+    (seller ? "" : " (default)") +
+    ". Recent orders (7 days) • Route " +
+    num(d.route_orders_7d) +
+    " · Seller " +
+    num(d.seller_orders_7d) +
+    ". Expected transit • Route " +
+    num(d.route_mean_days_60d) +
+    " days · Seller " +
+    num(d.seller_mean_days_60d) +
+    " days.";
+  const row = encodeOrder(m, d);
+  const score = forestScore(m, row),
+    cost = x.policy === "cost";
+  const cut =
+    m.thresholds[cost ? "bayes_cost_cutoff" : x.policy + "_score_cutoff"];
+  const logit = (p) => Math.log(p / (1 - p));
+  const adjusted =
+    1 /
+    (1 +
+      Math.exp(
+        -logit(Math.min(1 - 1e-6, Math.max(score, 1e-6))) -
+          logit(m.latest_platform_late_30d) +
+          logit(m.train_base_rate),
+      ));
   $("#score").textContent = pct(score, 1);
   $("#decision").textContent =
-    (score >= cut ? "Flag for review" : "Below review cutoff") +
-    " · Review cutoff " +
+    ((cost ? adjusted : score) >= cut
+      ? "Flag for review"
+      : "Below review cutoff") +
+    " · " +
+    (cost ? "Adjusted score " + pct(adjusted, 1) + " · " : "") +
+    "Cutoff " +
     pct(cut, 1);
-  const { base, phi } = explainRisk(m, parts);
+  $("#rule").textContent = cost
+    ? "The decision adjusts the raw score using the latest historical 30-day late rate (" +
+      pct(m.latest_platform_late_30d, 1) +
+      "). Costs are illustrative. SHAP explains the raw score."
+    : "The cutoff approximates the highest " +
+      x.policy.slice(3) +
+      "% of scores in May–August 2018. A fixed cutoff cannot guarantee a monthly review count.";
+  const r = m.review[x.policy];
+  $("#impact").textContent =
+    "On historical orders, this rule caught " +
+    num(r.tp) +
+    " of " +
+    num(r.tp + r.fn) +
+    " delays with " +
+    num(r.fp) +
+    " false alerts.";
+  function results(name, v) {
+    return [
+      name,
+      num(v.tp + v.fp),
+      num(v.tp),
+      num(v.fp),
+      num(v.fn),
+      pct(v.precision, 1),
+      pct(v.recall, 1),
+    ];
+  }
+  $("#outcomes").innerHTML =
+    table(
+      [
+        "Rule",
+        "Reviewed",
+        "Caught",
+        "False alerts",
+        "Missed",
+        "Precision",
+        "Recall",
+      ],
+      [
+        results(cost ? "Adjusted cost" : "Fixed cutoff", r),
+        ...(cost ? [] : [results("Monthly queue", r.monthly)]),
+      ],
+    ) +
+    "<p>" +
+    (cost
+      ? "Historical decisions used the 30-day late rate known at each approval."
+      : "The fixed cutoff uses the full period’s score distribution. The monthly queue ranks each month separately and reviews its highest scores.") +
+    " These are retrospective results.</p>";
+  const { base, phi } = explainRisk(m, row);
   const signed = (n) =>
     (n < 0 ? "−" : "+") + Math.abs(100 * n).toFixed(2) + " pp";
   $("#equation").textContent =
@@ -619,13 +764,7 @@ function predict() {
     "  =  " +
     pct(score, 1) +
     " estimated risk";
-  const labels = [
-    "Route · " + x.origin + " → " + x.region,
-    "Timing · " + num(x.days) + " days",
-    "Basket · " + num(x.kg) + " kg",
-    "Value and freight",
-    "Delivery history",
-  ];
+  const labels = Object.keys(m.feature_groups);
   const max = Math.max(...phi.map(Math.abs), 1e-10);
   $("#drivers").innerHTML = phi
     .map((value, i) => ({ value, label: labels[i] }))
@@ -637,6 +776,22 @@ function predict() {
     .join("");
 }
 
+let modelRequest;
+function loadForest() {
+  if (!modelRequest)
+    modelRequest = Promise.all([
+      fetch("risk.json").then((r) => r.json()),
+      fetch("forest.bin").then((r) => r.arrayBuffer()),
+    ]).then(([m, buffer]) => {
+      if (buffer.byteLength !== 16 * m.node_count)
+        throw Error("Unexpected forest size");
+      m.indices = new Int32Array(buffer);
+      m.values = new Float64Array(buffer);
+      m.background = m.background.map((r) => Float32Array.from(r));
+      return m;
+    });
+  return modelRequest;
+}
 function show() {
   screen = Math.max(
     0,
@@ -667,6 +822,21 @@ function show() {
   $("#filters").hidden = screen === 3;
   $("#download").hidden = screen === 4;
   if ($("#trend")) Plotly.purge("trend");
+  if (screen === 3 && !data.model) {
+    $("#report").textContent = "Loading the delivery model…";
+    loadForest()
+      .then((m) => {
+        data.model = m;
+        if (screen === 3) show();
+      })
+      .catch(() => {
+        modelRequest = null;
+        if (screen === 3)
+          $("#report").textContent =
+            "Could not load the delivery model. Refresh to retry.";
+      });
+    return;
+  }
   $("#report").innerHTML =
     [overview, customers, delivery, estimator, askPage][screen](
       report.summary[0],

@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from train import explain, parts
+from delivery_inference import load_delivery_bundle, predict_delivery_risk
 import pandas as pd
 import streamlit as st
 import assistant
@@ -52,87 +52,112 @@ with service:
     )
     st.subheader("Top 20 sellers by sales")
     st.dataframe(r["sellers"], hide_index=True)
+
+
+@st.cache_resource
+def delivery_bundle():
+    return load_delivery_bundle()
+
+
 with risk:
+    bundle = delivery_bundle()
+    cfg = bundle["cfg"]
+    look = cfg["lookups"]
+    ui = look["ui_options"]
+    st.subheader("Late delivery estimator")
     st.caption(
-        "Logistic regression led Random Forest and XGBoost on mean average precision across four monthly folds. The estimator is independent of the period filter."
+        "35 predictors • Historical demo independent of the sales period. Route and seller history use the latest available snapshots."
     )
-    model = data["model"]
-    w = model["weights"]
 
-    def choose(prefix, label, default):
-        states = [k.split("_")[1] for k in w if k.startswith(prefix + "_")]
-        return st.selectbox(label, states, index=states.index(default))
+    def choose(label, key, default):
+        return st.selectbox(label, ui[key], index=ui[key].index(default))
 
-    origin = choose("origin", "Seller state", "SP")
-    region = choose("region", "Buyer state", "RJ")
-    days = st.slider("Days until promised delivery", 1, 90, 14)
-    kg = st.number_input("Weight in kg", 0.01, 100.0, 2.0)
-    goods = st.number_input("Item value in reais", 1.0, 15000.0, 150.0)
-    freight = st.number_input("Freight in reais", 0.0, 1500.0, 23.0)
+    left, right = st.columns(2)
+    with left:
+        origin = choose("Seller state", "origins", "SP")
+        days = st.number_input("Days from approval to deadline", 1.0, 90.0, 14.0)
+        goods = st.number_input("Item total (R$)", 1.0, 15000.0, 150.0)
+    with right:
+        region = choose("Buyer state", "regions", "RJ")
+        kg = st.number_input("Total weight (kg)", 0.01, 100.0, 2.0)
+        freight = st.number_input("Freight (R$)", 0.0, 1500.0, 23.0)
     with st.expander("Route, basket and history"):
-        st.caption(
-            "These scenario inputs stay fixed when states change. Choose the highest-priced item's seller and category."
-        )
-        km = st.number_input("Straight-line distance (km)", 0.0, 5000.0, 360.0)
-        volume = st.number_input("Total volume (cm³)", 1.0, 10000000.0, 5000.0)
+        km = st.number_input("Distance (km)", 0.0, 5000.0, 360.0)
+        volume = st.number_input("Volume (cm³)", 1.0, 10000000.0, 5000.0)
         items = st.number_input("Item count", 1, 100, 1)
-        categories = [k[9:] for k in w if k.startswith("category_")]
-        category = st.selectbox(
-            "Category", categories, index=categories.index("health_beauty")
+        category = choose("Category", "categories", "health_beauty")
+        month = st.selectbox("Approval month", range(1, 13), index=4)
+        weekday = st.selectbox(
+            "Approval weekday",
+            range(1, 8),
+            format_func=lambda x: "Mon Tue Wed Thu Fri Sat Sun".split()[x - 1],
         )
-        month = st.selectbox("Purchase month", range(1, 13), index=4)
-        weekday = st.selectbox("Purchase weekday (Monday = 1)", range(1, 8))
+        seller = st.selectbox(
+            "Seller history",
+            [""] + sorted(look["sellers"]),
+            format_func=lambda x: x[:10] or "No history",
+        )
+        history = (
+            look["defaults"]
+            | look["routes"].get(origin + "_" + region, {})
+            | look["sellers"].get(seller, {})
+        )
         st.caption(
-            "Prior 60 days. Each percentage equals 100 × (delays + 1) / (deliveries + 20)."
+            f"60-day late rates • Route {history['route_rate']:.2%} · Seller {history['seller_rate']:.2%}. Unknown histories use 5%."
         )
-        seller = st.number_input("Seller late rate (%)", 0.0, 100.0, 5.0)
-        route = st.number_input("State pair late rate (%)", 0.0, 100.0, 5.0)
-    values = parts(
-        w,
-        origin,
-        region,
-        days,
-        kg,
-        freight / goods,
-        km,
-        volume,
-        goods,
-        category,
-        month,
-        weekday,
-        items,
-        seller / 100,
-        route / 100,
+    policies = {
+        "top10": "Top 10%",
+        "top15": "Top 15%",
+        "top20": "Top 20%",
+        "cost": "Cost rule • R$50 per miss / R$5 per false alert",
+    }
+    policy = st.selectbox("Review policy", list(policies), format_func=policies.get)
+    order = dict(
+        origin=origin,
+        region=region,
+        days=days,
+        kg=kg,
+        goods=goods,
+        freight=freight,
+        km=km,
+        volume=volume,
+        items=items,
+        category=category,
+        purchase_month=month,
+        weekday=weekday,
+        seller_id=seller,
     )
-    base, phi, score = explain(model, values)
-    cutoff = model["rawThreshold"]
-    st.metric("Estimated late delivery risk", f"{score:.2%}")
-    decision = "Flag for review" if score >= cutoff else "Below review cutoff"
-    st.write(f"{decision} · Review cutoff {cutoff:.2%}")
-    st.subheader("Why this prediction? · SHAP")
-    st.write(
-        f"Reference {base:.2%} plus {100 * phi.sum():+.2f} percentage points gives {score:.2%}."
-    )
-    drivers = pd.DataFrame(
-        {
-            "Factor": [
-                "Route",
-                "Timing",
-                "Basket",
-                "Value and freight",
-                "Delivery history",
-            ],
-            "Change (pp)": 100 * phi,
-        }
-    )
-    st.bar_chart(drivers, x="Factor", y="Change (pp)", horizontal=True)
-    st.dataframe(drivers.round(3), hide_index=True)
+    result = predict_delivery_risk(order, bundle, policy=policy)
+    st.metric("Model risk score", f"{result['raw_probability']:.2%}")
+    decision = "Flag for review" if result["flag"] else "Below review cutoff"
+    st.write(f"{decision} · Cutoff {result['threshold']:.2%}")
+    if policy == "cost":
+        st.caption(
+            f"Decision uses the adjusted score of {result['adjusted_probability']:.2%} based on the latest historical 30-day late rate. Costs are illustrative."
+        )
+    else:
+        st.caption(
+            "Single-order cutoffs approximate the highest scores from May–August 2018. Monthly queues rank each month separately."
+        )
+    st.subheader("Why this prediction?")
     st.caption(
-        "Exact grouped SHAP using 128 sampled training orders. Positive values increase the model estimate. They do not establish cause."
+        f"Grouped SHAP explains the raw score relative to {result['reference']:.2%} across 128 training orders. Changes are in percentage points."
     )
-    metrics = model["metrics"]
+    st.bar_chart(
+        pd.Series(result["contributions"], name="Change (pp)") * 100, horizontal=True
+    )
+    st.subheader("Historical performance • May–August 2018")
     st.caption(
-        f"Cutoff optimized for precision with at least 50% recall in each validation month (Jan–Mar 2018). On {model['test']:,} later orders, accuracy {metrics['accuracy']:.2%}, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
+        f"On {cfg['test_size']:,} orders, {cfg['test_rate']:.2%} arrived late. Mean raw score {cfg['mean_score']:.2%}. ROC-AUC {cfg['test_metrics_fresh']['ROC_AUC']:.4f}."
+    )
+    review = cfg["review"][policy]
+    rows = {"Adjusted cost" if policy == "cost" else "Fixed cutoff": review}
+    if "monthly" in review:
+        rows["Monthly queue"] = review["monthly"]
+    st.table(
+        pd.DataFrame.from_dict(rows, orient="index")[
+            ["tp", "fp", "fn", "precision", "recall"]
+        ].rename(columns={"tp": "Caught", "fp": "False alerts", "fn": "Missed"})
     )
 with ask:
     st.subheader("Ask about this period")

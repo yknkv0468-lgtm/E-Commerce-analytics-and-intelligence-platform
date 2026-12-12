@@ -605,3 +605,16 @@ article {
     grid-row: 2;
   }
 }
+
+#inputs details {
+  margin-bottom: 18px;
+}
+#inputs button[type="reset"] {
+  margin-top: 14px;
+}
+#decision {
+  font-weight: 600;
+}
+#impact {
+  margin-bottom: 0;
+}

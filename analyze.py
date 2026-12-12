@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 import duckdb
 import pandas as pd
-from train import train
 from segments import segment
 import assistant
 
@@ -71,5 +70,5 @@ for label, (start, end) in periods.items():
     report["answers"] = assistant.answers(report)
     reports[label] = report
 
-output = {"periods": reports, "model": train(db), "assistant": assistant.index()}
+output = {"periods": reports, "assistant": assistant.index()}
 Path("public/data.json").write_text(json.dumps(output, ensure_ascii=False))
