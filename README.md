@@ -1,8 +1,10 @@
 # Olist | Sales and delivery analysis
 
-[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](customer_model.py) · [Ask data](assistant.py)
+[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](customer_model.py) · [Gemini endpoint](api/ask.js)
 
 **Business question.** Where should a Brazilian marketplace focus its efforts to improve buyer satisfaction while sales are rising?
+
+[Explore customer segments](https://olist-sales-delivery.vercel.app/#segments) · [Estimate delivery risk](https://olist-sales-delivery.vercel.app/#risk) · [Ask the dashboard](https://olist-sales-delivery.vercel.app/#ask)
 
 ![Sales overview](overview.png)
 
