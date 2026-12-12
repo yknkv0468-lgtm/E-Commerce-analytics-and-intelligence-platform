@@ -1,6 +1,6 @@
 # Olist | Sales and delivery analysis
 
-[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](segments.py) · [Ask data](assistant.py)
+[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](customer_model.py) · [Ask data](assistant.py)
 
 **Business question.** Where should a Brazilian marketplace focus its efforts to improve buyer satisfaction while sales are rising?
 
@@ -13,7 +13,7 @@ All three notebooks include saved outputs and charts for reading on GitHub. Star
 | Study order | What to investigate |
 | --- | --- |
 | [01 · Data understanding, cleaning and EDA](notebooks/01_Data_Understanding_Cleaning_and_EDA.ipynb) | Inspect tables, avoid double counting, reconcile sales, explain growth, flag unusual baskets and interpret a correlation heatmap. |
-| [02 · Customer segmentation](notebooks/02_Customer_Segmentation.ipynb) | Compare two through six clusters and design a campaign test. |
+| [02 · Customer segmentation](notebooks/02_Customer_Segmentation.ipynb) | Compare K-Means, Gaussian mixtures and hierarchical clustering, check bootstrap stability and measure purchases over the next 90 days. |
 | [03 · Delivery prediction](notebooks/03_Delivery_Prediction.ipynb) | Tune five model families, compare training periods and alert policies, explain predictions with grouped SHAP and export the scoring bundle. |
 
 To run locally, use Python 3.12 in a virtual environment from the repository root.
@@ -45,6 +45,16 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. The browser handles questions locally. No API key is required.
 
 ## Which buyers could we invite back?
+
+[Try the customer simulator](https://olist-sales-delivery.vercel.app/#segments). Enter days since last purchase, delivered orders and merchandise spend through 31 May 2018. The simulator compares standardized distances to four centers, explains the assignment against the runner-up and highlights the profile on a PCA map. PCA is for display only.
+
+**Finding** • Out of 73,046 buyers, 395 bought again between 1 June and 29 August. The repeat-buyer group returned at 1.88% (40 of 2,129), compared with 0.54% overall. Just five of 2,035 high spenders returned. Consider testing replenishment reminders on repeat buyers with a randomized holdout. Historical differences do not establish marketing lift.
+
+[Customer SQL](customer.sql) constructs 15 measures using deliveries and review answers available at each cutoff. The [experiment](customer_model.py) tried 648 settings in February. Six had only one label on the silhouette sample, leaving [642 scored settings](artifacts/customer_search.csv). We shortlisted three to six groups with each covering 2–75% of sampled buyers. Standardized RFM K-Means led the combined ranking on silhouette, Davies–Bouldin and Calinski–Harabasz. Other behavioural features help describe the groups. The bootstrap adjusted Rand index averaged 0.982. February and May fits agreed less closely on fixed February profiles (0.639), so refresh the model and reassess boundaries before applying it to new periods.
+
+With the raw files installed, run `python customer_model.py` to rebuild the search and customer snapshot (public/customers.json), then `python test_customers.py`. Notebook 02 uses saved search results by default and can recompute them with `rerun=True`. It rewrites public/customers.json. The file contains aggregates and sampled component coordinates without buyer IDs.
+
+### Separate period-specific benchmark
 
 Open [Customers](https://olist-sales-delivery.vercel.app/#customers) and choose **Full dataset**. The 33,193 higher-spend one-time buyers accounted for 35.6% of buyers and 62.3% of merchandise sales. They spent R$248.29 on average. That concentration makes them an interesting group for a campaign test. It tells us nothing yet about how they will respond.
 

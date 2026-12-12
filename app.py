@@ -19,8 +19,8 @@ a.metric("Product sales", f"R$ {s['sales']:,.2f}")
 b.metric("Orders", f"{s['orders']:,}")
 c.metric("Average order", f"R$ {s['aov']:,.2f}")
 d.metric("Late", f"{s['delayed'] / s['dated']:.2%}")
-overview, buyers, service, risk, ask = st.tabs(
-    ["Sales", "Customers", "Delivery", "Risk estimator", "Ask data"]
+overview, buyers, service, risk, ask, profiles = st.tabs(
+    ["Sales", "Customers", "Delivery", "Risk estimator", "Ask data", "Segments"]
 )
 
 with overview:
@@ -173,3 +173,53 @@ with ask:
     else:
         st.warning("No reliable match. Try one of the example questions.")
 st.caption("Olist Brazilian E-Commerce Public Dataset • CC BY-NC-SA 4.0")
+
+with profiles:
+    from customer_model import predict as assign_segment
+
+    m = json.loads(Path("public/customers.json").read_text())
+    st.subheader("Customer segmentation")
+    st.caption(
+        "Fixed snapshot through 31 May 2018, independent of the sales filter. Include delivered orders and exclude freight."
+    )
+    cols = st.columns(3)
+    inputs = [
+        cols[0].number_input("Days since last purchase", 0, m["maxDays"], 90),
+        cols[1].number_input("Delivered orders", 1, m["maxOrders"], 2),
+        cols[2].number_input("Total spend (R$)", 0.01, m["maxSpend"], 240.0),
+    ]
+    first, second, adv = assign_segment(inputs, m)
+    g = m["groups"][first]
+    st.subheader(g["name"])
+    st.info(
+        f"{g['return_rate']:.2%} of these buyers bought again within 90 days. {g['action']}"
+    )
+    st.caption(
+        f"Positive squared distance differences favour this group over {m['groups'][second]['name']}."
+    )
+    st.table(
+        pd.DataFrame(
+            {
+                "Profile": inputs,
+                "Group mean": [g["recency"], g["frequency"], g["monetary"]],
+                "All buyers": m["mean"],
+                "Advantage": adv,
+            },
+            index=["Days", "Orders", "Spend"],
+        ).round(3)
+    )
+    st.subheader("90-day outcomes")
+    groups = pd.DataFrame(m["groups"]).set_index("name")
+    groups["Bought again"] = groups.return_rate.map("{:.2%}".format)
+    st.table(groups[["buyers", "returns", "Bought again", "revenue90"]].round(2))
+    st.caption(
+        "Revenue90 is average new item sales in reais across all members. Historical rates do not measure campaign impact."
+    )
+    dots = pd.DataFrame(m["points"], columns=["PC1", "PC2", "Segment"])
+    dots["Segment"] = dots.Segment.map(groups.index.to_series().reset_index(drop=True))
+    st.scatter_chart(dots, x="PC1", y="PC2", color="Segment")
+    with st.expander("Compare models and behaviour"):
+        st.dataframe(m["finalists"])
+        st.dataframe(
+            groups[["basket", "rating", "installments", "delivery_days", "late_rate"]]
+        )

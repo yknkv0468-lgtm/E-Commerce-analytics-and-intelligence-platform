@@ -618,3 +618,49 @@ article {
 #impact {
   margin-bottom: 0;
 }
+#buyerForm > label {
+  margin-top: 15px;
+}
+.examples {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.examples button {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+#buyerResult strong {
+  display: block;
+  font-size: clamp(26px, 3vw, 39px);
+  line-height: 1.18;
+}
+#buyerMap {
+  height: 390px;
+  min-width: 0;
+}
+@media (max-width: 1060px) {
+  header .row {
+    flex-wrap: wrap;
+    padding-top: 12px;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    gap: 0;
+  }
+  nav button {
+    padding: 12px 6px;
+  }
+}
+@media (max-width: 630px) {
+  nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  nav button {
+    font-size: 12px;
+    min-height: 38px;
+    padding: 8px 2px;
+  }
+}

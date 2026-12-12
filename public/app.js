@@ -50,6 +50,7 @@ const pages = [
   "Delivery",
   "Risk estimator",
   "Ask data",
+  "Segments",
 ];
 const icons = [
   "M3 18V6h18v12z M3 10h18 M7 14h3",
@@ -229,12 +230,209 @@ function overview(s) {
     "</section>"
   );
 }
+const buyerColors = ["#255be1", "#8656be", "#c15414", "#008475"];
+const buyerKeys = [
+  "Days since purchase",
+  "Delivered orders",
+  "Total spend (R$)",
+];
+function buyerPage() {
+  const m = data.customers;
+  return `<p>31 May 2018 snapshot · ${num(m.size)} buyers · Four K-Means segments. Change the example to see which group fits best.</p>
+<div class="grid equal"><section><h2>Customer profile</h2>
+<form id="buyerForm">
+<div class="grid equal">
+<label>Days since last purchase<input type="number" name="days" min="0" max="${m.maxDays}" value="90" required></label>
+<label>Delivered orders<input type="number" name="orders" min="1" max="${m.maxOrders}" value="2" required></label></div>
+<label>Total item spend (R$)<input type="number" name="spend" min="0.01" max="${m.maxSpend}" step="0.01" value="240" required></label>
+<p>Use the full purchase history through 31 May. Exclude freight.</p>
+<div class="examples">${["Recent", "Older", "High spend", "Repeat"].map((v, i) => `<button type="button" data-sample="${i}">${v}</button>`).join("")}</div></form></section>
+<section class="result" id="buyerResult" aria-live="polite"></section></div>
+<section><div class="row"><h2>Why this group?</h2><span class="pill">Nearest center</span></div>
+<div id="buyerReason"></div></section>
+<section><h2>Who bought again within 90 days?</h2>
+<p>From 1 June to 29 August 2018, ${pct(m.rate, 1)} of buyers returned. Each buyer generated ${money(m.avgRevenue)} in new item sales on average, including buyers with no new orders.</p>
+${table(
+  [
+    "Segment",
+    "Buyers",
+    "Sales share",
+    "Returned",
+    "Repeat rate",
+    "95% interval",
+    "New sales / buyer",
+  ],
+  m.groups.map((g, i) => [
+    `<span style="color:${buyerColors[i]}">●</span> ${g.name}`,
+    num(g.buyers),
+    pct(
+      g.sales,
+      m.groups.reduce((s, a) => s + a.sales, 0),
+    ),
+    num(g.returns),
+    pct(g.return_rate, 1),
+    pct(g.low, 1) + " – " + pct(g.high, 1),
+    money(g.revenue90),
+  ]),
+)}
+<p>Only five high spenders returned. The interval shows uncertainty in that estimate. Test any campaign against a randomized holdout before attributing sales to outreach.</p>
+<details><summary>Compare shopping behaviour</summary>
+${table(
+  [
+    "Segment",
+    "Items / order",
+    "Installments",
+    "Categories",
+    "Rating",
+    "Late share",
+    "Delivery days",
+  ],
+  m.groups.map((g) => [
+    g.name,
+    num(g.basket),
+    num(g.installments),
+    num(g.diversity),
+    num(g.rating),
+    pct(g.late_rate, 1),
+    num(g.delivery_days),
+  ]),
+)}
+</details></section>
+<section><h2>Customer map</h2><p>Two principal components explain ${pct(m.variance[0] + m.variance[1], 1)} of the variation. Explore 1,400 sampled buyers and the current example. Group assignment uses all three standardized inputs.</p>
+<div id="buyerMap"></div>
+<details><summary>How we chose the model</summary>
+<p>We compared 642 scored configurations using February data. Four groups on standardized recency, frequency and spend had the strongest combined separation ranking. Ten bootstrap fits gave mean adjusted Rand index ${m.ari.toFixed(3)}. Agreement between February and May models on fixed February profiles was ${m.temporal.toFixed(3)}. One means perfect agreement.</p>
+${table(
+  ["Family", "Inputs", "Scaling", "Groups", "Silhouette", "Stability"],
+  m.finalists.map((f) => [
+    f.family,
+    f.features,
+    f.scale,
+    f.k,
+    f.silhouette.toFixed(3),
+    f.ari.toFixed(3),
+  ]),
+)}
+<p>Basket adds items per order and installments. Experience also includes freight ratio, review score and delivery time. The Customers tab uses a separate log-scaled benchmark fitted for each date filter.</p></details></section>`;
+}
+function buyerPrediction(m, x) {
+  const z = x.map((v, i) => (v - m.mean[i]) / m.scale[i]);
+  const sorted = m.centers
+    .map((center, i) => {
+      const parts = center.map((v, j) => (v - z[j]) ** 2);
+      return { i, parts, total: parts.reduce((a, b) => a + b, 0) };
+    })
+    .sort((a, b) => a.total - b.total);
+  return { z, first: sorted[0], next: sorted[1] };
+}
+function enableBuyer() {
+  const m = data.customers,
+    form = $("#buyerForm");
+  const traces = m.groups.map((g, i) => {
+    const points = m.points.filter((p) => p[2] === i);
+    return {
+      type: "scatter",
+      mode: "markers",
+      name: g.name,
+      x: points.map((p) => p[0]),
+      y: points.map((p) => p[1]),
+      marker: { color: buyerColors[i], size: 6, opacity: 0.55 },
+      hovertemplate: g.name + "<extra></extra>",
+    };
+  });
+  traces.push({
+    type: "scatter",
+    mode: "markers",
+    name: "Your example",
+    x: [],
+    y: [],
+    marker: {
+      symbol: "star",
+      size: 16,
+      color: "#11263f",
+      line: { width: 1, color: "white" },
+    },
+    hovertemplate: "Your example<extra></extra>",
+  });
+  Plotly.newPlot(
+    "buyerMap",
+    traces,
+    {
+      margin: { l: 42, r: 12, t: 10, b: 40 },
+      legend: { orientation: "h", y: -0.22 },
+      xaxis: { title: { text: "PC 1" } },
+      yaxis: { title: { text: "PC 2" } },
+    },
+    { responsive: true, displayModeBar: false },
+  );
+  function update() {
+    const panel = $("#buyerResult"),
+      reason = $("#buyerReason");
+    if (!form.checkValidity()) {
+      panel.textContent =
+        "Enter valid values within the observed ranges. Days 0–" +
+        m.maxDays +
+        ", orders 1–" +
+        m.maxOrders +
+        ", spend R$0.01–" +
+        num(m.maxSpend) +
+        ".";
+      reason.textContent = "Complete the profile to see the explanation.";
+      Plotly.restyle("buyerMap", { x: [[]], y: [[]] }, [4]);
+      return;
+    }
+    const x = [...new FormData(form).values()].map(Number);
+    const { z, first, next } = buyerPrediction(m, x),
+      g = m.groups[first.i],
+      runner = m.groups[next.i];
+    const margin = next.parts.map((v, i) => v - first.parts[i]);
+    const key = margin.indexOf(Math.max(...margin));
+    panel.innerHTML = `<h2>Closest segment</h2><strong>${g.name}</strong><div>${num(g.buyers)} buyers · ${money(g.monetary)} average spend</div><hr><p>${pct(g.return_rate, 1)} bought again within 90 days. This is the group’s observed rate, not an individual probability.</p><b>${g.action}</b>`;
+    const means = [g.recency, g.frequency, g.monetary];
+    reason.innerHTML =
+      `<p>${buyerKeys[key]} gave the biggest advantage over <b>${runner.name}</b>. Positive values favour ${g.name} and negative values favour the runner-up.</p>` +
+      table(
+        [
+          "Measure",
+          "Example",
+          "Group mean",
+          "All buyers",
+          "Distance advantage",
+        ],
+        buyerKeys.map((k, i) => [
+          k,
+          num(x[i]),
+          num(means[i]),
+          num(m.mean[i]),
+          (margin[i] > 0 ? "+" : "") + margin[i].toFixed(3),
+        ]),
+      ) +
+      "<p>Each value is the difference in squared distance to the two centers after scaling. The nearest center wins.</p>";
+    const pc = m.axes.map((a) =>
+      a.reduce((s, c, i) => s + c * (z[i] - m.offset[i]), 0),
+    );
+    Plotly.restyle("buyerMap", { x: [[pc[0]]], y: [[pc[1]]] }, [4]);
+  }
+  form.onsubmit = (e) => e.preventDefault();
+  form.oninput = update;
+  form.onclick = (e) => {
+    const idx = e.target.dataset.sample;
+    if (idx === undefined) return;
+    const g = m.groups[idx];
+    form.elements.days.value = Math.round(g.recency);
+    form.elements.orders.value = Math.round(g.frequency);
+    form.elements.spend.value = g.monetary.toFixed(2);
+    update();
+  };
+  update();
+}
+
 function segmentation(r) {
   const groups = r.rfm.groups,
     s = r.summary[0];
   return `<section class="clusters">
-   <div class="row"><h2>Buyer segments</h2><span class="pill">K-Means · 4 groups</span></div>
-   <p>Grouped by days since last purchase, delivered order count and total spend. “Singles” bought once in this period.</p>
+   <div class="row"><h2>Buyer segments by period</h2><span class="pill">K-Means · 4 groups</span></div>
+   <p><a href="#segments">Try the segment predictor and see 90-day results →</a></p><p>Grouped by days since last purchase, delivered order count and total spend. “Singles” bought once in this period.</p>
    <div class="legend"><span>Buyer share</span><span>Sales share</span></div>
    <div class="clusterGrid">${groups
      .map((g) => {
@@ -795,7 +993,7 @@ function loadForest() {
 function show() {
   screen = Math.max(
     0,
-    ["overview", "customers", "delivery", "risk", "ask"].indexOf(
+    ["overview", "customers", "delivery", "risk", "ask", "segments"].indexOf(
       location.hash.slice(1),
     ),
   );
@@ -818,8 +1016,10 @@ function show() {
     "Delivery & satisfaction",
     "Late delivery estimator",
     "Ask the dashboard",
+    "Customer segmentation",
   ][screen];
-  $("#filters").hidden = screen === 3;
+  $("#filters").hidden = screen === 3 || screen === 5;
+  if ($("#buyerMap")) Plotly.purge("buyerMap");
   $("#download").hidden = screen === 4;
   if ($("#trend")) Plotly.purge("trend");
   if (screen === 3 && !data.model) {
@@ -838,7 +1038,7 @@ function show() {
     return;
   }
   $("#report").innerHTML =
-    [overview, customers, delivery, estimator, askPage][screen](
+    [overview, customers, delivery, estimator, askPage, buyerPage][screen](
       report.summary[0],
     ) +
     (screen >= 3
@@ -853,6 +1053,7 @@ function show() {
       }
     };
   }
+  if (screen === 5) enableBuyer();
   if (screen === 4) enableAsk();
   if (screen === 3) {
     $("#inputs").oninput = predict;
@@ -880,14 +1081,23 @@ $("#download").onclick = () => {
 };
 $("nav").onclick = (e) => {
   if (e.target.dataset.tab)
-    location.hash = ["overview", "customers", "delivery", "risk", "ask"][
-      e.target.dataset.tab
-    ];
+    location.hash = [
+      "overview",
+      "customers",
+      "delivery",
+      "risk",
+      "ask",
+      "segments",
+    ][e.target.dataset.tab];
 };
 $("#period").onchange = show;
-fetch("data.json")
-  .then((r) => r.json())
-  .then((d) => {
+Promise.all(
+  ["data.json", "customers.json"].map((url) =>
+    fetch(url).then((r) => r.json()),
+  ),
+)
+  .then(([d, customers]) => {
+    d.customers = customers;
     data = d;
     $("#period").innerHTML = Object.keys(d.periods)
       .map((p) => "<option>" + p + "</option>")
