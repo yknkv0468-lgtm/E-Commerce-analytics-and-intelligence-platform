@@ -1,5 +1,5 @@
 let
-    Download = Web.Contents("https://raw.githubusercontent.com/yknkv0468-lgtm/olist-ecommerce-analytics/main/data/orders.csv"),
+    Download = Web.Contents("https://raw.githubusercontent.com/yknkv0468-lgtm/E-Commerce-analytics-and-intelligence-platform/main/data/orders.csv"),
     Csv = Csv.Document(Download, [Delimiter=",", Columns=6, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
     Headers = Table.PromoteHeaders(Csv, [PromoteAllScalars=true]),
     Missing = Table.ReplaceValue(Headers, "", null, Replacer.ReplaceValue, {"late","rating"}),
