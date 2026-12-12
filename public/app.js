@@ -466,23 +466,94 @@ function segmentation(r) {
    </section>`;
 }
 
+const askExamples = [
+  "Summarize sales and delivery performance.",
+  "Which segment should we target?",
+  "Which states had the highest late rates?",
+  "Compare the 10% and 20% delivery review cutoffs.",
+  "Who bought again within 90 days?",
+  "Which category led sales?",
+  "How do delays relate to ratings?",
+];
 function askPage() {
-  const items = data.assistant.examples.filter(
-    (e, i, a) => a.findIndex((x) => x.topic === e.topic) === i,
+  return (
+    '<div class="grid"><section class="ask"><div class="row"><span class="pill" id="askMode">Dashboard assistant</span><button id="restart">New chat</button></div><h2>Ask about your data</h2><p>Choose a period above. Ask a question or follow up on the last one.</p><form id="ask"><input type="text" aria-label="Business question" placeholder="Which group spends the most?" maxlength="300" required><button>Ask</button></form><p class="privacy">Questions and aggregate metrics go to Gemini. Leave out personal details and API keys.</p><div id="reply" aria-live="polite" hidden></div><details><summary>How answers work</summary><p>Gemini selects relevant facts from the dashboard. Numbers come from saved reports. AI interpretations can be wrong. Check the evidence before acting.</p><p>Delivery tests and 90-day follow-ups have fixed dates. Changing periods clears the chat. If Gemini is unavailable, local matching supports common questions about this period.</p></details></section><section><h2>Questions to try</h2><div class="suggestions">' +
+    askExamples.map((q) => "<button>" + q + "</button>").join("") +
+    "</div></section></div>"
   );
-  return `<div class="grid"><section class="ask"><span class="pill">Local NLP · No external API</span>
- <h2>Ask about this period</h2><p>Ask one question at a time. Choose dates with the period menu above.</p>
- <form id="ask"><input type="text" aria-label="Business question" placeholder="Which group spends the most?" maxlength="160" required><button>Ask</button></form>
- <div id="reply" aria-live="polite"></div>
- <details><summary>How answers work</summary><p>TF-IDF gives distinctive words more weight. Cosine similarity matches your question to an example. The answer uses figures already calculated from this period's data. Check the matched question to make sure it captures your intent.</p><p>This is local retrieval, without generative AI. It supports the topics listed here. It cannot estimate profit, forecast sales or answer for individual locations.</p></details></section>
- <section><h2>Questions to try</h2><div class="suggestions">${items.map((i) => `<button>${i.text}</button>`).join("")}</div></section></div>`;
 }
-let lastQuestion = "Which segment should we target?";
 function enableAsk() {
-  const input = $("#ask input"),
+  const form = $("#ask"),
+    input = form.querySelector("input"),
+    panel = $("#reply"),
+    period = $("#period").value,
     index = data.assistant;
-  function answer(q) {
-    lastQuestion = q;
+  let previous = "",
+    pending;
+  async function local(q) {
+    const a = report.answers;
+    switch (askExamples.indexOf(q)) {
+      case 0:
+        return [a.total, a.late, a.ratings].join(" ");
+      case 1:
+        return a.target;
+      case 2:
+        return (
+          "Highest late rates • " +
+          [...report.states]
+            .sort((a, b) => b.late_pct - a.late_pct)
+            .slice(0, 3)
+            .map(
+              (s) =>
+                states[s.region] +
+                " " +
+                s.late_pct.toFixed(2) +
+                "% (" +
+                num(s.orders) +
+                " orders)",
+            )
+            .join(", ")
+        );
+      case 3: {
+        try {
+          const risk =
+            data.model || (await fetch("risk.json").then((r) => r.json()));
+          return (
+            "May–August 2018 fixed cutoffs • " +
+            [10, 20]
+              .map((n) => {
+                const r = risk.review["top" + n];
+                return (
+                  "Top " +
+                  n +
+                  "% caught " +
+                  num(r.tp) +
+                  " delays with " +
+                  num(r.fp) +
+                  " false alerts."
+                );
+              })
+              .join(" ")
+          );
+        } catch {
+          return "See the Risk estimator tab for delivery review results.";
+        }
+      }
+      case 4:
+        return (
+          "31 May 2018 snapshot • " +
+          data.customers.groups
+            .map((g) => g.name + " " + pct(g.return_rate, 1))
+            .join(" · ") +
+          ". Overall, " +
+          pct(data.customers.rate, 1) +
+          " bought again within 90 days."
+        );
+      case 5:
+        return a.category;
+      case 6:
+        return a.ratings;
+    }
     const vector = new Map();
     for (const word of q.toLowerCase().match(/[a-z]+/g) || []) {
       if (Object.hasOwn(index.idf, word))
@@ -507,31 +578,109 @@ function enableAsk() {
       );
     const matched =
       !unsupported && top.score >= 0.54 && top.score - next.score > 0.06;
-    const panel = $("#reply");
-    panel.innerHTML = "<small></small><h3></h3><p></p><div></div>";
-    panel.querySelector("small").textContent = $("#period").value;
-    panel.querySelector("h3").textContent = q;
-    panel.querySelector("p").textContent = matched
-      ? report.answers[top.topic]
-      : "I could not match that reliably. Pick a suggested question or rephrase it without dates or extra filters.";
-    if (matched)
-      panel.querySelector("div").textContent = "Matched question: " + top.text;
+    return matched
+      ? report.answers[top.topic] + " Matched question • " + top.text
+      : "Local matching could not answer this. Try “Which group spends the most?” or “Which category led sales?”";
   }
-  $("#ask").onsubmit = (e) => {
+  function busy(state) {
+    for (const b of document.querySelectorAll(
+      "#ask button,.suggestions button",
+    ))
+      b.disabled = state;
+    input.disabled = state;
+  }
+  function line(box, tag, value) {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    box.append(el);
+    return el;
+  }
+  async function answer(q) {
+    if (!q || pending) return;
+    const ctrl = new AbortController();
+    pending = ctrl;
+    const timer = setTimeout(() => ctrl.abort(), 18000);
+    busy(true);
+    input.value = "";
+    panel.hidden = false;
+    const box = document.createElement("article");
+    panel.prepend(box);
+    if (panel.children.length > 6) panel.lastElementChild.remove();
+    const status = line(box, "small", "Checking the dashboard…");
+    line(box, "h3", q);
+    try {
+      const r = await fetch("/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ period, question: q, previous }),
+        signal: ctrl.signal,
+      });
+      if (!r.ok) throw Error(String(r.status));
+      const result = await r.json();
+      if (pending !== ctrl || !panel.isConnected) return;
+      if (
+        result.source !== "Gemini" ||
+        result.period !== period ||
+        !Array.isArray(result.evidence)
+      )
+        throw Error("format");
+      $("#askMode").textContent = "Gemini · Flash-Lite";
+      status.textContent = "Gemini · " + period;
+      if (!result.evidence.length)
+        line(
+          box,
+          "p",
+          "The available reports do not cover that question. Try a sales, customer or delivery metric.",
+        );
+      else {
+        for (const v of result.evidence) line(box, "p", v);
+        if (result.insight)
+          line(box, "div", "AI interpretation · " + result.insight);
+        previous = q;
+      }
+    } catch (e) {
+      if (pending !== ctrl || !panel.isConnected) return;
+      status.textContent =
+        (e.message === "429"
+          ? "Request limit reached. Try again in a minute."
+          : "Gemini unavailable.") +
+        " Local answer · " +
+        period;
+      $("#askMode").textContent = "Local fallback";
+      line(box, "p", await local(q));
+      previous = "";
+    } finally {
+      clearTimeout(timer);
+      if (pending === ctrl) {
+        pending = null;
+        busy(false);
+        input.placeholder = previous ? "Ask a follow-up…" : "Ask a question…";
+      }
+    }
+  }
+  form.onsubmit = (e) => {
     e.preventDefault();
-    if (input.value.trim()) answer(input.value.trim());
+    answer(input.value.trim());
   };
   document.querySelectorAll(".suggestions button").forEach(
     (b) =>
       (b.onclick = () => {
-        input.value = b.textContent;
-        answer(input.value);
-        $("#reply").scrollIntoView({ block: "nearest" });
+        answer(b.textContent);
+        panel.scrollIntoView({ block: "nearest" });
       }),
   );
-  answer(lastQuestion);
+  $("#restart").onclick = () => {
+    pending?.abort();
+    pending = null;
+    previous = "";
+    busy(false);
+    input.value = "";
+    input.placeholder = "Ask a question…";
+    panel.replaceChildren();
+    panel.hidden = true;
+    input.focus();
+  };
 }
-
 function customers(s) {
   const r = report,
     one = r.segments[0],

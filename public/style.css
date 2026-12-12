@@ -664,3 +664,20 @@ article {
     padding: 8px 2px;
   }
 }
+.ask .privacy {
+  font-size: 12px;
+}
+#reply article + article {
+  border-top: 1px solid #c5d5e9;
+  padding-top: 18px;
+  margin-top: 18px;
+}
+#reply small {
+  font-weight: 600;
+  color: #2257ac;
+}
+#ask button:disabled,
+.suggestions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

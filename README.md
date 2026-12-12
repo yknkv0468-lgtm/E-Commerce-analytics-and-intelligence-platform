@@ -70,9 +70,11 @@ The groups are fitted separately for each date range. A one-time buyer has one d
 
 ## How Ask data works
 
-Try “Which group spends the most?” on [Ask data](https://olist-sales-delivery.vercel.app/#ask). The assistant uses TF-IDF to give distinctive words more weight, then cosine similarity to compare your question with 39 example phrases covering 11 topics. The nearest topic must score at least 0.54 and beat the next topic by more than 0.06. These are matching rules, not probabilities. Unrecognized terms and typed dates are rejected. Use the dashboard menu to choose the period.
+[Ask data](https://olist-sales-delivery.vercel.app/#ask) uses Gemini Flash-Lite through the [Vercel function](api/ask.js). Ask about sales, late deliveries, categories, state comparisons, 90-day follow-up or review policies. Only the selected period’s aggregate facts, fixed historical evaluations and the current and preceding questions are sent to Gemini. Keep personal data out of prompts. Changing the period clears the conversation.
 
-Each answer uses the selected report's calculated values. The assistant shows its match because similar wording can still lead to the wrong topic. It cannot run arbitrary SQL or generate free-form analysis. Both the browser and Streamlit have these features. The Power BI file covers the original descriptive analysis.
+Gemini returns up to three fact indices and a short interpretation. The server validates indices and retrieves the matching figures from local reports. AI interpretations can still be incorrect. No arbitrary SQL is generated. API failures trigger visibly labeled local matching using the original TF-IDF index. The browser also has saved answers for the suggested questions. The Streamlit client calls the hosted API when you submit.
+
+Deploy the repository root with vercel.json and add GEMINI_API_KEY as a sensitive Production variable in Vercel. Redeploy whenever it changes. Never commit a key or put it in public/. Run `node --test test_ask.js` for offline checks. A static HTTP server only supports local answers. Request limits are five per IP and twenty total per minute per warm instance. These reset on cold starts and are not account-wide spending caps. Set provider quotas independently.
 
 ## Prediction results
 

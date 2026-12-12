@@ -160,18 +160,65 @@ with risk:
         ].rename(columns={"tp": "Caught", "fp": "False alerts", "fn": "Missed"})
     )
 with ask:
+    import urllib.request
+
     st.subheader("Ask about this period")
-    st.caption("Local TF-IDF retrieval. Choose dates with the period filter.")
-    example = st.selectbox(
-        "Example", [items[0] for items in assistant.questions.values()]
+    st.caption(
+        "Questions and aggregate metrics go to Gemini through the deployed Olist service. Leave out personal details and keys."
     )
-    prompt = st.text_input("Or enter one question", max_chars=160)
-    topic = assistant.match(prompt.strip() or example, data["assistant"])
-    if topic:
-        st.caption("Matched topic: " + assistant.questions[topic][0])
-        st.info(r["answers"][topic])
-    else:
-        st.warning("No reliable match. Try one of the example questions.")
+    if st.session_state.get("chat_period") != period:
+        st.session_state.chat_period = period
+        st.session_state.chat = []
+    if st.button("New chat"):
+        st.session_state.chat = []
+    with st.form("question", clear_on_submit=True):
+        prompt = st.text_input(
+            "Business question",
+            max_chars=300,
+            placeholder="Which group spends the most?",
+        )
+        submit = st.form_submit_button("Ask")
+    if submit and prompt.strip():
+        question = prompt.strip()
+        last = st.session_state.chat[-1] if st.session_state.chat else None
+        previous = last[0] if last and last[1] == "Gemini" else ""
+        payload = json.dumps(
+            dict(period=period, question=question, previous=previous)
+        ).encode()
+        req = urllib.request.Request(
+            "https://olist-sales-delivery.vercel.app/api/ask",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with (
+                st.spinner("Checking the dashboard…"),
+                urllib.request.urlopen(req, timeout=18) as response,
+            ):
+                result = json.load(response)
+            source = "Gemini"
+            lines = result["evidence"] or [
+                "The available reports do not cover that question."
+            ]
+            if result.get("insight"):
+                lines.append("AI interpretation · " + result["insight"])
+        except (OSError, ValueError, KeyError, TypeError):
+            source = "Gemini unavailable · Local answer"
+            topic = assistant.match(question, data["assistant"])
+            lines = [
+                r["answers"][topic]
+                if topic
+                else "No reliable match. Try asking which group spends the most."
+            ]
+        st.session_state.chat = (st.session_state.chat + [(question, source, lines)])[
+            -6:
+        ]
+    for q, source, lines in reversed(st.session_state.chat):
+        with st.container(border=True):
+            st.caption(source + " · " + period)
+            st.text(q)
+            for line in lines:
+                st.text(line)
 st.caption("Olist Brazilian E-Commerce Public Dataset • CC BY-NC-SA 4.0")
 
 with profiles:
