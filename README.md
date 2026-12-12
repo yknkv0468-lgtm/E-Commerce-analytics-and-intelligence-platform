@@ -6,6 +6,27 @@
 
 ![Sales overview](overview.png)
 
+## Notebooks
+
+Start with [03 · Exploratory data analysis](notebooks/03_Exploratory_Data_Analysis.ipynb) for the quickest tour. It uses the processed CSV already in this repository. All five notebooks include saved outputs and charts for reading on GitHub.
+
+| Study order | What to investigate |
+| --- | --- |
+| [01 · Data understanding](notebooks/01_Data_Understanding.ipynb) | Connect Python to DuckDB, inspect the eight tables and distinguish orders from buyers. |
+| [02 · Data cleaning](notebooks/02_Data_Cleaning.ipynb) | Demonstrate double counting, handle missing outcomes and reconcile sales. |
+| [03 · Exploratory data analysis](notebooks/03_Exploratory_Data_Analysis.ipynb) | Explain growth, flag unusual baskets and interpret a correlation heatmap. |
+| [04 · Customer segmentation](notebooks/04_Customer_Segmentation.ipynb) | Compare two through six clusters and design a campaign test. |
+| [05 · Delivery prediction](notebooks/05_Delivery_Prediction.ipynb) | Evaluate a time split, compare a baseline and measure the effect of limiting reviews to 10% of orders. |
+
+To run locally, use Python 3.12 in a virtual environment from the repository root.
+
+```sh
+python -m pip install -r requirements-notebooks.txt
+python -m jupyter lab
+```
+
+For notebooks 01, 02, 04 and 05, extract the [original Olist dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) directly into `data/raw/`. Keep the original filenames. The geolocation CSV is optional and ignored. The full study ZIP includes the eight required files. Open any notebook and choose **Restart Kernel and Run All Cells**. The notebooks read local files without changing dashboard data. Compare results with **Full dataset** on the website.
+
 ## Three findings
 
 Choose **Full dataset** in the browser for the following numbers. The dashboard starts with January 2017 through August 2018 to omit unusually sparse boundary months.
