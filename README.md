@@ -1,6 +1,6 @@
 # Olist | Sales and delivery analysis
 
-[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Model](train.py)
+[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](train.py) · [Customer segments](segments.py) · [Ask data](assistant.py)
 
 **Business question.** Where should a Brazilian marketplace focus its efforts to improve buyer satisfaction while sales are rising?
 
@@ -22,7 +22,28 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 2. **[questions.sql](questions.sql)** answers nine questions using a view called selected. The Python script changes its date range for each report. Categories use the actual price of each item. A seller is counted once per order. Shared orders carry the same delivery outcome and rating for all participating sellers. Split payments are assigned to the largest payment part.
 3. **[analyze.py](analyze.py)** reads Olist CSVs with DuckDB, checks totals, prints a pandas summary, and writes a flat Power BI file plus the small web report. Missing ratings (646 orders) and missing delivery outcomes (8) stay blank. Buyer counts use customer_unique_id across purchases.
 4. **[train.py](train.py)** fits one logistic regression. The inputs are seller state, buyer state, promised days after approval, kilograms and freight divided by item value. The label is actual arrival date later than promised date. Arrival and reviews are excluded from the inputs.
-5. **[app.py](app.py)** is the short Streamlit version. The public website in public/ uses the same summaries and fitted coefficients. It runs in the browser without a backend, credentials or AI calls.
+5. **[segments.py](segments.py)** groups customers with K-Means. **[assistant.py](assistant.py)** prepares the question index and computes answers from each report.
+6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. The browser handles questions locally. No API key is required.
+
+## Which buyers could we invite back?
+
+Open [Customers](https://olist-sales-delivery.vercel.app/#customers) and choose **Full dataset**. The 33,193 higher-spend one-time buyers accounted for 35.6% of buyers and 62.3% of merchandise sales. They spent R$248.29 on average. That concentration makes them an interesting group for a campaign test. It tells us nothing yet about how they will respond.
+
+**How to explain it in an interview**
+
+1. Start with one row per unique buyer. For each reporting period, compute recency (days between the last purchase and period end), frequency (number of delivered orders) and monetary value (total item spend). An order containing three products counts once.
+2. Use log(1 + x) to reduce the influence of unusually large values. Standardize the three columns so spending measured in reais cannot dominate simply because its numbers are larger.
+3. K-Means assigns buyers to the nearest group center and recomputes the centers until assignments stabilize. We chose four groups for a manageable campaign comparison and used 15 initializations. The model received no customer labels. We named the groups afterwards using their average behavior.
+4. Check the result. The full-period silhouette score was 0.374 on a random sample of 1,500 buyers. Scores near one indicate well-separated groups, while scores near zero suggest overlap. Here the boundaries are imperfect. Four is a practical choice and other values may work.
+5. To measure impact, randomly offer a portion of eligible buyers a second-purchase incentive. Compare the share who purchase again within 60 days against a control group. Account for discount costs before recommending expansion.
+
+The groups are fitted separately for each date range. A one-time buyer has one delivered purchase **in that window**. Comparing group sizes across windows does not track people moving between groups. The data checks in segments.py stop the rebuild if the observed split between repeat and one-time buyers changes. Revisit the group names if applying the code to new data.
+
+## How Ask data works
+
+Try “Which group spends the most?” on [Ask data](https://olist-sales-delivery.vercel.app/#ask). The assistant uses TF-IDF to give distinctive words more weight, then cosine similarity to compare your question with 39 example phrases covering 11 topics. The nearest topic must score at least 0.54 and beat the next topic by more than 0.06. These are matching rules, not probabilities. Unrecognized terms and typed dates are rejected. Use the dashboard menu to choose the period.
+
+Each answer uses the selected report's calculated values. The assistant shows its match because similar wording can still lead to the wrong topic. It cannot run arbitrary SQL or generate free-form analysis. Both the browser and Streamlit have these features. The Power BI file covers the original descriptive analysis.
 
 ## Prediction results
 

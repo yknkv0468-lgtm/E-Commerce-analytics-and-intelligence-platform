@@ -44,7 +44,13 @@ const states = {
   SP: "São Paulo",
   TO: "Tocantins",
 };
-const pages = ["Overview", "Customers", "Delivery", "Risk estimator"];
+const pages = [
+  "Overview",
+  "Customers",
+  "Delivery",
+  "Risk estimator",
+  "Ask data",
+];
 const icons = [
   "M3 18V6h18v12z M3 10h18 M7 14h3",
   "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
@@ -223,11 +229,116 @@ function overview(s) {
     "</section>"
   );
 }
+function segmentation(r) {
+  const groups = r.rfm.groups,
+    s = r.summary[0];
+  return `<section class="clusters">
+   <div class="row"><h2>Buyer segments</h2><span class="pill">K-Means · 4 groups</span></div>
+   <p>Grouped by days since last purchase, delivered order count and total spend. “Singles” bought once in this period.</p>
+   <div class="legend"><span>Buyer share</span><span>Sales share</span></div>
+   <div class="clusterGrid">${groups
+     .map((g) => {
+       const share = (100 * g.buyers) / s.buyers,
+         value = (100 * g.sales) / s.sales;
+       return `<article><h3>${g.name}</h3>
+        <small>${num(g.buyers)} buyers · ${money(g.spend)} average spend</small>
+        <div class="pair"><div><div style="width:${share}%"></div></div>${share.toFixed(1)}%</div>
+        <div class="pair green"><div><div style="width:${value}%"></div></div>${value.toFixed(1)}%</div></article>`;
+     })
+     .join("")}</div>
+   <details><summary>Inspect group averages and method</summary>
+   ${table(
+     [
+       "Buyer group",
+       "Days since purchase",
+       "Orders per buyer",
+       "Spend per buyer",
+       "Total sales",
+     ],
+     groups.map((g) => [
+       g.name,
+       num(g.days),
+       num(g.orders),
+       money(g.spend),
+       money(g.sales),
+     ]),
+   )}
+   <p>Days are measured from the last purchase to ${r.rfm.end}. All three inputs are log-transformed and standardized. A new model fits each period. Group names describe averages, so buyers can change groups across periods.</p>
+   <p>Silhouette score on 1,500 sampled buyers: ${r.rfm.silhouette.toFixed(3)}. Scores closer to 1 indicate better separation. This does not predict who will buy again.</p></details>
+   </section>`;
+}
+
+function askPage() {
+  const items = data.assistant.examples.filter(
+    (e, i, a) => a.findIndex((x) => x.topic === e.topic) === i,
+  );
+  return `<div class="grid"><section class="ask"><span class="pill">Local NLP · No external API</span>
+ <h2>Ask about this period</h2><p>Ask one question at a time. Choose dates with the period menu above.</p>
+ <form id="ask"><input type="text" aria-label="Business question" placeholder="Which group spends the most?" maxlength="160" required><button>Ask</button></form>
+ <div id="reply" aria-live="polite"></div>
+ <details><summary>How answers work</summary><p>TF-IDF gives distinctive words more weight. Cosine similarity matches your question to an example. The answer uses figures already calculated from this period's data. Check the matched question to make sure it captures your intent.</p><p>This is local retrieval, without generative AI. It supports the topics listed here. It cannot estimate profit, forecast sales or answer for individual locations.</p></details></section>
+ <section><h2>Questions to try</h2><div class="suggestions">${items.map((i) => `<button>${i.text}</button>`).join("")}</div></section></div>`;
+}
+let lastQuestion = "Which segment should we target?";
+function enableAsk() {
+  const input = $("#ask input"),
+    index = data.assistant;
+  function answer(q) {
+    lastQuestion = q;
+    const vector = new Map();
+    for (const word of q.toLowerCase().match(/[a-z]+/g) || []) {
+      if (Object.hasOwn(index.idf, word))
+        vector.set(word, (vector.get(word) || 0) + index.idf[word]);
+    }
+    const length = Math.hypot(...vector.values());
+    const best = {};
+    for (const item of index.examples) {
+      const score =
+        Object.entries(item.weights).reduce(
+          (sum, [term, v]) => sum + v * (vector.get(term) || 0),
+          0,
+        ) / (length || 1);
+      if (!best[item.topic] || score > best[item.topic].score)
+        best[item.topic] = { ...item, score };
+    }
+    const [top, next] = Object.values(best).sort((a, b) => b.score - a.score);
+    const unsupported =
+      /\d/.test(q) ||
+      (q.toLowerCase().match(/[a-z]+/g) || []).some(
+        (word) => !index.allowed.includes(word),
+      );
+    const matched =
+      !unsupported && top.score >= 0.54 && top.score - next.score > 0.06;
+    const panel = $("#reply");
+    panel.innerHTML = "<small></small><h3></h3><p></p><div></div>";
+    panel.querySelector("small").textContent = $("#period").value;
+    panel.querySelector("h3").textContent = q;
+    panel.querySelector("p").textContent = matched
+      ? report.answers[top.topic]
+      : "I could not match that reliably. Pick a suggested question or rephrase it without dates or extra filters.";
+    if (matched)
+      panel.querySelector("div").textContent = "Matched question: " + top.text;
+  }
+  $("#ask").onsubmit = (e) => {
+    e.preventDefault();
+    if (input.value.trim()) answer(input.value.trim());
+  };
+  document.querySelectorAll(".suggestions button").forEach(
+    (b) =>
+      (b.onclick = () => {
+        input.value = b.textContent;
+        answer(input.value);
+        $("#reply").scrollIntoView({ block: "nearest" });
+      }),
+  );
+  answer(lastQuestion);
+}
+
 function customers(s) {
   const r = report,
     one = r.segments[0],
     repeat = s.buyers - one.buyers;
-  exportsForPage = ["segments", "states", "payments"];
+  exportsForPage = ["groups", "segments", "states", "payments"];
   return (
     cards([
       ["Unique buyers", num(s.buyers), "Across delivered orders"],
@@ -235,6 +346,8 @@ function customers(s) {
       ["Repeat share", pct(repeat, s.buyers), "Of buyers in period"],
       ["Spend per buyer", money(s.sales / s.buyers), "Excludes freight"],
     ]) +
+    segmentation(r) +
+    note("A campaign to test", r.answers.target) +
     '<div class="grid"><section><h2>Purchase frequency</h2><p>One buyer can place multiple orders.</p>' +
     table(
       ["Segment", "Buyers", "Share", "Sales"],
@@ -256,11 +369,6 @@ function customers(s) {
       s.orders,
     ) +
     "</section></div>" +
-    note(
-      "Test a second-purchase offer",
-      pct(one.buyers, s.buyers) +
-        " of buyers placed one delivered order in this period. Compare equally long purchase windows before drawing conclusions about retention.",
-    ) +
     "<section><h2>Buyer states</h2>" +
     table(
       ["State", "Delivered orders", "Sales", "Late share"],
@@ -423,7 +531,7 @@ function predict() {
 function show() {
   screen = Math.max(
     0,
-    ["overview", "customers", "delivery", "risk"].indexOf(
+    ["overview", "customers", "delivery", "risk", "ask"].indexOf(
       location.hash.slice(1),
     ),
   );
@@ -445,12 +553,16 @@ function show() {
     "Customer behavior",
     "Delivery & satisfaction",
     "Late delivery estimator",
+    "Ask the dashboard",
   ][screen];
   $("#filters").hidden = screen === 3;
+  $("#download").hidden = screen === 4;
   if ($("#trend")) Plotly.purge("trend");
   $("#report").innerHTML =
-    [overview, customers, delivery, estimator][screen](report.summary[0]) +
-    (screen === 3
+    [overview, customers, delivery, estimator, askPage][screen](
+      report.summary[0],
+    ) +
+    (screen >= 3
       ? ""
       : "<details><summary>Data and definitions</summary><p>Filters use purchase date. Delivered orders only. Product sales sum item prices, excluding freight. Missing arrival dates are omitted from late rates. Ratings are averaged per reviewed order. The full dataset runs from September 2016 to October 2018 with sparse boundary months. Select the two January–August periods for like-for-like comparisons.</p></details>");
   if (screen === 0) {
@@ -462,6 +574,7 @@ function show() {
       }
     };
   }
+  if (screen === 4) enableAsk();
   if (screen === 3) {
     $("#inputs").oninput = predict;
     $("#inputs").onreset = () => setTimeout(predict, 0);
@@ -472,7 +585,7 @@ function show() {
 $("#download").onclick = () => {
   const lines = ["group,label,metric,value"];
   for (const key of exportsForPage)
-    for (const row of report[key]) {
+    for (const row of key === "groups" ? report.rfm.groups : report[key]) {
       const [label, ...values] = Object.entries(row);
       for (const [k, v] of values) lines.push([key, label[1], k, v].join(","));
     }
@@ -486,7 +599,7 @@ $("#download").onclick = () => {
 };
 $("nav").onclick = (e) => {
   if (e.target.dataset.tab)
-    location.hash = ["overview", "customers", "delivery", "risk"][
+    location.hash = ["overview", "customers", "delivery", "risk", "ask"][
       e.target.dataset.tab
     ];
 };

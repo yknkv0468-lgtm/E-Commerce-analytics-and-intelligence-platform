@@ -5,6 +5,7 @@ from pathlib import Path
 from math import exp
 import pandas as pd
 import streamlit as st
+import assistant
 
 st.set_page_config(page_title="Olist Analytics", layout="wide")
 data = json.loads(Path("public/data.json").read_text(encoding="utf-8"))
@@ -18,8 +19,8 @@ a.metric("Product sales", f"R$ {s['sales']:,.2f}")
 b.metric("Orders", f"{s['orders']:,}")
 c.metric("Average order", f"R$ {s['aov']:,.2f}")
 d.metric("Late", f"{s['delayed'] / s['dated']:.2%}")
-overview, buyers, service, risk = st.tabs(
-    ["Sales", "Customers", "Delivery", "Risk estimator"]
+overview, buyers, service, risk, ask = st.tabs(
+    ["Sales", "Customers", "Delivery", "Risk estimator", "Ask data"]
 )
 
 with overview:
@@ -28,6 +29,15 @@ with overview:
     st.subheader("Categories ranked by item sales")
     st.dataframe(r["categories"], hide_index=True)
 with buyers:
+    st.subheader("Buyer segments · K-Means")
+    st.caption(
+        "Days since last purchase, orders and spend are group averages within this period."
+    )
+    groups = pd.DataFrame(r["rfm"]["groups"])
+    st.dataframe(
+        groups[["name", "buyers", "days", "orders", "spend", "sales"]], hide_index=True
+    )
+    st.info(r["answers"]["target"])
     st.subheader("Purchases per buyer within this period")
     st.dataframe(r["segments"], hide_index=True)
     st.subheader("Buyer states")
@@ -65,4 +75,17 @@ with risk:
     st.caption(
         f"Later test orders: {model['test']:,} • ROC-AUC {model['auc']:.3f}. Illustrative probability only."
     )
+with ask:
+    st.subheader("Ask about this period")
+    st.caption("Local TF-IDF retrieval. Choose dates with the period filter.")
+    example = st.selectbox(
+        "Example", [items[0] for items in assistant.questions.values()]
+    )
+    prompt = st.text_input("Or enter one question", max_chars=160)
+    topic = assistant.match(prompt.strip() or example, data["assistant"])
+    if topic:
+        st.caption("Matched topic: " + assistant.questions[topic][0])
+        st.info(r["answers"][topic])
+    else:
+        st.warning("No reliable match. Try one of the example questions.")
 st.caption("Olist Brazilian E-Commerce Public Dataset • CC BY-NC-SA 4.0")

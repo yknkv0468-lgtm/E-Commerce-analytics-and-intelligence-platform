@@ -6,6 +6,8 @@ import sys
 import duckdb
 import pandas as pd
 from train import train
+from segments import segment
+import assistant
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else "data/raw")
 db = duckdb.connect()
@@ -62,7 +64,12 @@ for label, (start, end) in periods.items():
     assert round(sum(r["sales"] for r in report["categories"]), 2) == totals["sales"]
     assert sum(r["buyers"] for r in report["segments"]) == totals["buyers"]
     print(label, totals, report["service"])
+    report["rfm"] = segment(db, end)
+    groups = report["rfm"]["groups"]
+    assert sum(g["buyers"] for g in groups) == totals["buyers"]
+    assert round(sum(g["sales"] for g in groups), 2) == totals["sales"]
+    report["answers"] = assistant.answers(report)
     reports[label] = report
 
-output = {"periods": reports, "model": train(db)}
+output = {"periods": reports, "model": train(db), "assistant": assistant.index()}
 Path("public/data.json").write_text(json.dumps(output, ensure_ascii=False))
