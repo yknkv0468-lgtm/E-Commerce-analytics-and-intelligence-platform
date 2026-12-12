@@ -497,10 +497,21 @@ function estimator() {
 <p>Orange increases estimated risk. Teal decreases it. Each value is a change in percentage points (pp) relative to the reference prediction.</p>
 <details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five factors. The exact calculation covers all 32 combinations. Each state is one group and freight is divided by product value. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
 <section><h2>How reliable is this estimate?</h2>
-<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. The cutoff maximized F1 on an earlier validation period. Scores at or above the cutoff trigger review.</p>
-${table(["Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
+<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. We chose the most accurate validation cutoff that caught at least 30% of delays. This minimum is an illustrative business assumption. Scores at or above the cutoff trigger review.</p>
+${table(["Accuracy", "Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.accuracy, 1), pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
 <p>${num(m.metrics.tp)} late orders identified · ${num(m.metrics.fp)} false alerts · ${num(m.metrics.fn)} missed delays</p>
-<details><summary>Training timeline</summary><p>Logistic regression used ${num(m.train)} orders approved before November 2017. F1 tuning used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
+<p>Predicting every delivery on time would score ${pct(1 - m.baseline, 1)} accuracy and miss all delays.</p>
+<details><summary>How we selected logistic regression</summary>
+<p>We compared ordinary and class-balanced models across four monthly validation folds. Mean average precision measures how well late orders rank near the top.</p>
+${table(
+  ["Model", "Ordinary", "Balanced"],
+  [
+    ["Logistic regression", "0.0931", "0.0911"],
+    ["Random Forest", "0.0833", "0.0788"],
+    ["XGBoost", "0.0815", "0.0822"],
+  ],
+)}
+<p>Testing 12 logistic regression settings retained C = 1 with ordinary weights. The final fit used ${num(m.train)} orders approved before December 2017. Cutoff selection used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
   );
 }
 // Exact interventional SHAP for five grouped features. Bit i selects this order's
@@ -554,7 +565,7 @@ function predict() {
   $("#score").textContent = pct(score, 1);
   $("#decision").textContent =
     (score >= cut ? "Flag for review" : "Below review cutoff") +
-    " · F1 cutoff " +
+    " · Review cutoff " +
     pct(cut, 1);
   const { base, phi } = explainRisk(m, parts);
   const signed = (n) =>

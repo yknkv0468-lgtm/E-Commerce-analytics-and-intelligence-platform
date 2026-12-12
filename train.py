@@ -1,4 +1,4 @@
-"""One logistic regression. Fit on earlier known deliveries, evaluate on later approvals."""
+"""Compare on expanding time windows, tune the winner and export the selected estimator."""
 
 import numpy as np
 import pandas as pd
@@ -29,25 +29,139 @@ def features(rows):
     )
 
 
+from sklearn.ensemble import RandomForestClassifier
+
+from sklearn.metrics import accuracy_score
+from sklearn.model_selection import ParameterGrid
+
+
 def split(frame):
-    # Simulate building on May 1. Reserve April for observing March deliveries.
-    known = frame[(frame.approved < "2018-04-01") & (frame.arrived < "2018-05-01")]
-    fit = known[known.approved < "2017-11-01"]
-    cal = known[known.approved.between("2017-11-01", "2017-12-31")]
-    tune = known[known.approved >= "2018-01-01"]
+    # Leave December for the notebook calibration experiment.
+    fit = frame[(frame.approved < "2017-12-01") & (frame.arrived < "2018-01-01")]
+    cal = frame[
+        (frame.approved >= "2017-12-01")
+        & (frame.approved < "2018-01-01")
+        & (frame.arrived < "2018-05-01")
+    ]
+    tune = frame[
+        (frame.approved >= "2018-01-01")
+        & (frame.approved < "2018-04-01")
+        & (frame.arrived < "2018-05-01")
+    ]
     test = frame[frame.approved >= "2018-05-01"]
     return fit, cal, tune, test
 
 
-def optimize(y, p):
-    precision, recall, thresholds = precision_recall_curve(y, p)
-    f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-15)
-    return thresholds[np.argmax(f1[:-1])], thresholds, f1[:-1]
+def folds(fit):
+    for start in pd.date_range("2017-08-01", "2017-11-01", freq="MS"):
+        # Let labels mature for a month. No future outcome enters the fitting rows.
+        past = fit[
+            (fit.approved < start - pd.DateOffset(months=1)) & (fit.arrived < start)
+        ]
+        future = fit[
+            (fit.approved >= start) & (fit.approved < start + pd.DateOffset(months=1))
+        ]
+        x = features(past)
+        yield (
+            start.month,
+            x,
+            past.late,
+            features(future).reindex(columns=x.columns, fill_value=0),
+            future.late,
+        )
+
+
+def estimator(name, balanced, y, **params):
+    weight = "balanced" if balanced else None
+    if name == "Logistic":
+        return LogisticRegression(max_iter=1500, class_weight=weight, **params)
+    if name == "Forest":
+        options = dict(n_estimators=80, max_depth=8, min_samples_leaf=15)
+        return RandomForestClassifier(
+            random_state=42, n_jobs=2, class_weight=weight, **(options | params)
+        )
+    from xgboost import XGBClassifier
+
+    ratio = (y == 0).sum() / (y == 1).sum() if balanced else 1
+    options = dict(n_estimators=80, max_depth=4, learning_rate=0.08)
+    return XGBClassifier(
+        tree_method="hist",
+        random_state=42,
+        n_jobs=2,
+        scale_pos_weight=ratio,
+        **(options | params),
+    )
+
+
+def compare(cv, name, balanced, **params):
+    records = []
+    for month, x, y, xv, yv in cv:
+        clf = estimator(name, balanced, y, **params).fit(x, y)
+        p = clf.predict_proba(xv)[:, 1]
+        records.append(
+            dict(
+                month=month,
+                ap=average_precision_score(yv, p),
+                auc=roc_auc_score(yv, p),
+                accuracy=accuracy_score(yv, p >= 0.5),
+            )
+        )
+    scores = pd.DataFrame(records)
+    return dict(
+        name=name,
+        balanced=balanced,
+        **params,
+        **scores[["ap", "auc", "accuracy"]].mean().to_dict(),
+        **{f"AP_{k}": v for k, v in zip(scores.month, scores.ap)},
+    )
+
+
+def benchmark(cv):
+    results = [
+        compare(cv, n, b)
+        for n in ["Logistic", "Forest", "XGBoost"]
+        for b in [False, True]
+    ]
+    return pd.DataFrame(results).sort_values("ap", ascending=False, ignore_index=True)
+
+
+def tune_winner(cv, name):
+    grids = {
+        "Logistic": dict(C=[0.001, 0.01, 0.1, 1.0, 10.0, 100.0]),
+        "Forest": dict(max_depth=[5, 8, 12], min_samples_leaf=[5, 15]),
+        "XGBoost": dict(max_depth=[2, 4, 6], learning_rate=[0.04, 0.08]),
+    }
+    grid = ParameterGrid(dict(**grids[name], balanced=[False, True]))
+    results = [compare(cv, name, **params) for params in grid]
+    return pd.DataFrame(results).sort_values("ap", ascending=False, ignore_index=True)
+
+
+def choose_cutoff(y, scores, min_recall=0.30):
+    # Evaluate each distinct cutoff, including all orders tied at that score.
+    order = np.argsort(-scores)
+    sorted_scores = scores[order]
+    labels = np.asarray(y)[order]
+    ends = np.r_[sorted_scores[:-1] != sorted_scores[1:], True]
+    tp = labels.cumsum()[ends]
+    fp = (1 - labels).cumsum()[ends]
+    fn = labels.sum() - tp
+    table = pd.DataFrame(
+        dict(
+            cutoff=sorted_scores[ends],
+            accuracy=1 - (fp + fn) / len(y),
+            recall=tp / labels.sum(),
+            precision=tp / (tp + fp),
+            f1=2 * tp / (2 * tp + fp + fn),
+        )
+    )
+    valid = table[table.recall >= min_recall]
+    return valid.loc[valid.accuracy.idxmax(), "cutoff"], table
 
 
 def evaluate(y, p, threshold):
     tn, fp, fn, tp = confusion_matrix(y, p >= threshold, labels=[0, 1]).ravel().tolist()
     return dict(
+        accuracy=(tp + tn) / len(y),
         tn=tn,
         fp=fp,
         fn=fn,
@@ -64,8 +178,9 @@ def train(db):
     xv, xt = [
         features(r).reindex(columns=x.columns, fill_value=0) for r in [tune, test]
     ]
-    clf = LogisticRegression(max_iter=1500).fit(x, fit.late)
-    threshold = optimize(tune.late, clf.predict_proba(xv)[:, 1])[0]
+    # Frozen winner from notebook 03. Refit without repeating the search on each refresh.
+    clf = estimator("Logistic", False, fit.late, C=1.0).fit(x, fit.late)
+    threshold = choose_cutoff(tune.late, clf.predict_proba(xv)[:, 1])[0]
     p = clf.predict_proba(xt)[:, 1]
     w = dict(zip(x.columns, clf.coef_[0]))
     intercept = clf.intercept_[0]

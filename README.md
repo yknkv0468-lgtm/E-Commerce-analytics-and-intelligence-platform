@@ -14,7 +14,7 @@ All three notebooks include saved outputs and charts for reading on GitHub. Star
 | --- | --- |
 | [01 · Data understanding, cleaning and EDA](notebooks/01_Data_Understanding_Cleaning_and_EDA.ipynb) | Inspect tables, avoid double counting, reconcile sales, explain growth, flag unusual baskets and interpret a correlation heatmap. |
 | [02 · Customer segmentation](notebooks/02_Customer_Segmentation.ipynb) | Compare two through six clusters and design a campaign test. |
-| [03 · Delivery prediction](notebooks/03_Delivery_Prediction.ipynb) | Fit logistic regression, test Platt calibration, tune F1 cutoffs and explain individual predictions with SHAP. |
+| [03 · Delivery prediction](notebooks/03_Delivery_Prediction.ipynb) | Compare class weights and three models, tune the leading family with time-based cross-validation, test calibration and explain predictions with SHAP. |
 
 To run locally, use Python 3.12 in a virtual environment from the repository root.
 
@@ -66,20 +66,39 @@ Each answer uses the selected report's calculated values. The assistant shows it
 
 ## Prediction results
 
-Open the [risk estimator](https://olist-sales-delivery.vercel.app/#risk) to see one risk estimate with SHAP contributions. The example order scores 7.48%. Calibration is evaluated in notebook 03 only. This version reserves separate time periods for each step, so the coefficients differ from the earlier dashboard.
+Try the [risk estimator](https://olist-sales-delivery.vercel.app/#risk). The default example scores 12.93% and exceeds the 7.32% review cutoff. The five SHAP contributions explain the change from the 4.19% reference score.
 
-| Approval period | Orders | Late share | Use |
-| --- | ---: | ---: | --- |
-| Through October 2017 | 30,654 | 3.70% | Fit logistic regression |
-| November–December 2017 | 12,758 | 10.33% | Fit a sigmoid on held-out log odds |
-| January–March 2018 | 20,294 | 12.00% | Select cutoffs that maximize F1 |
-| May 2018 onward | 25,408 | 4.42% | Evaluate frozen scores and cutoffs |
+### Model selection
 
-April provided time for March deliveries. Only outcomes available before May entered development. The analysis covers eligible single-origin delivered orders with known labels. Earlier orders still in transit at the cutoff are excluded, which can underrepresent long delays.
+[Notebook 03](notebooks/03_Delivery_Prediction.ipynb) runs four expanding training windows. Each validation month from August through November 2017 follows a month reserved for deliveries. Only outcomes known before the validation month enter training. The same order features and splits apply to each candidate. Mean average precision (AP) measures the ability to rank rare delays highly across those four months.
 
-**Calibration.** Mean predicted risk on later orders was 4.33% before calibration and 11.57% afterwards. Brier error increased from 0.04161 to 0.04721 (lower is better). The calibration period had a much higher late rate. Both tuned cutoffs achieved 65.35% classification accuracy and flagged identical orders. The UI retains only the original score because it had lower probability error. Evaluate that choice on fresh data before using it operationally.
+| Model | Ordinary AP | Class-balanced AP |
+| --- | ---: | ---: |
+| Logistic regression | 0.0931 | 0.0911 |
+| Random Forest | 0.0833 | 0.0788 |
+| XGBoost | 0.0815 | 0.0822 |
 
-**Thresholds.** Without a stated cost per review, we chose F1 to balance precision and recall. The original cutoff was 4.6029% and the calibrated cutoff was 12.7527%. The positive sigmoid preserves ranking and the decisions agree. Validation F1 was 0.267. On later orders the rule caught 709 delays, missed 415 and produced 8,388 false alerts (7.79% precision, 63.08% recall and 0.139 F1). ROC-AUC was 0.690 and average precision was 0.087. Review capacity and costs should guide any real deployment.
+The search tested six values of C with and without balancing for the leading family. Ordinary logistic regression with C = 1 stayed first. The search yielded no additional AP gain. The published training script refits this fixed configuration. The notebook reruns selection and checks the deployed coefficients. The other two families were benchmarked at fixed settings. These results apply to the settings and months tested.
+
+### Review policy and evaluation
+
+- Fit the selected model on 37,469 approvals through November 2017 delivered before January 2018. Incomplete deliveries at the cutoff may bias the sample.
+- Reserve 5,655 December approvals for the notebook calibration experiment. On later orders, Platt scaling increased Brier error from 0.04141 to 0.04659. The dashboard uses the original score.
+- On 20,294 January–March 2018 approvals with outcomes known before May, maximize accuracy subject to at least 30% recall. This illustrative minimum prevents selecting a rule that ignores all delays. Replace it with a real operating requirement when available. April gives time for orders to arrive.
+- Evaluate on the same 25,408 May–August orders used in earlier project reports. Those orders were excluded from this search. This is a retrospective backtest and a fresh period would help verify generalization.
+
+| Metric | Previous dashboard | Updated dashboard |
+| --- | ---: | ---: |
+| Accuracy | 65.35% | 75.13% |
+| Precision | 7.79% | 9.51% |
+| Recall | 63.08% | 54.27% |
+| F1 | 0.139 | 0.162 |
+| ROC-AUC | 0.690 | 0.709 |
+| Average precision | 0.087 | 0.097 |
+| Delays flagged | 709 | 610 |
+| False alerts | 8,388 | 5,805 |
+
+The changed training window and cutoff reduced false alerts at the expense of catching fewer delays. Always predicting on time would reach 95.58% accuracy and miss all 1,124 delays. Mean predicted risk was 5.48% versus 4.42% observed. Treat the output as an exploratory prioritization aid.
 
 **Local SHAP.** Python and JavaScript compute grouped interventional Shapley values directly on the original probability scale. Each state is treated as one feature. Freight and item value form one ratio. All 32 subsets of the five factors are evaluated against the same 128 sampled training orders. For each factor we average the change across all possible insertion orders. The reference mean plus the five contributions equals the displayed prediction before rounding. The choice of reference matters. Mixing correlated inputs can produce unusual combinations, and contributions do not establish causality.
 

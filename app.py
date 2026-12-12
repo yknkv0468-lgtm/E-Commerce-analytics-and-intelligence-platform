@@ -54,7 +54,7 @@ with service:
     st.dataframe(r["sellers"], hide_index=True)
 with risk:
     st.caption(
-        "One logistic regression model for all periods. The example is independent of the filter."
+        "Logistic regression led Random Forest and XGBoost on mean average precision across four monthly folds. The estimator is independent of the period filter."
     )
     model = data["model"]
     w = model["weights"]
@@ -74,7 +74,7 @@ with risk:
     cutoff = model["rawThreshold"]
     st.metric("Estimated late delivery risk", f"{score:.2%}")
     decision = "Flag for review" if score >= cutoff else "Below review cutoff"
-    st.write(f"{decision} · F1 cutoff {cutoff:.2%}")
+    st.write(f"{decision} · Review cutoff {cutoff:.2%}")
     st.subheader("Why this prediction? · SHAP")
     st.write(
         f"Reference {base:.2%} plus {100 * phi.sum():+.2f} percentage points gives {score:.2%}."
@@ -98,7 +98,7 @@ with risk:
     )
     metrics = model["metrics"]
     st.caption(
-        f"F1 optimized on Jan–Mar 2018 approvals. On {model['test']:,} later orders, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
+        f"Cutoff optimized for accuracy with at least 30% recall on Jan–Mar 2018 approvals. On {model['test']:,} later orders, accuracy {metrics['accuracy']:.2%}, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
     )
 with ask:
     st.subheader("Ask about this period")
