@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from math import exp
+from train import explain, parts
 import pandas as pd
 import streamlit as st
 import assistant
@@ -69,11 +69,46 @@ with risk:
     kg = st.number_input("Weight in kg", 0.01, 100.0, 2.0)
     goods = st.number_input("Item value in reais", 1.0, 15000.0, 150.0)
     freight = st.number_input("Freight in reais", 0.0, 1500.0, 23.0)
-    z = model["intercept"] + w["origin_" + origin] + w["region_" + region]
-    z += w["days"] * days + w["kg"] * kg + w["ratio"] * freight / goods
-    st.metric("Estimated late delivery risk", f"{1 / (1 + exp(-z)):.2%}")
+    calibrated = (
+        st.radio("Score to explain", ["Original", "Platt calibrated"], horizontal=True)
+        == "Platt calibrated"
+    )
+    values = parts(w, origin, region, days, kg, freight / goods)
+    base, phi, score = explain(model, values, calibrated)
+    cutoff = model["threshold" if calibrated else "rawThreshold"]
+    st.metric("Estimated late delivery risk", f"{score:.2%}")
+    decision = "Flag for review" if score >= cutoff else "Below review cutoff"
+    st.write(f"{decision} · F1 cutoff {cutoff:.2%}")
+    st.subheader("Why this prediction? · SHAP")
+    st.write(
+        f"Reference {base:.2%} plus {100 * phi.sum():+.2f} percentage points gives {score:.2%}."
+    )
+    drivers = pd.DataFrame(
+        {
+            "Factor": [
+                f"Seller {origin}",
+                f"Buyer {region}",
+                "Promised days",
+                "Weight",
+                "Freight / items",
+            ],
+            "Change (pp)": 100 * phi,
+        }
+    )
+    st.bar_chart(drivers, x="Factor", y="Change (pp)", horizontal=True)
+    st.dataframe(drivers.round(3), hide_index=True)
     st.caption(
-        f"Later test orders: {model['test']:,} • ROC-AUC {model['auc']:.3f}. Illustrative probability only."
+        "Exact grouped SHAP using 128 sampled training orders. Positive values increase the model estimate. They do not establish cause."
+    )
+    st.warning(
+        f"Platt scaling overestimated later delays. Mean original {model['rawMean']:.2%}, calibrated {model['mean']:.2%}, observed {model['baseline']:.2%}."
+    )
+    metrics = model["metrics"]
+    st.write(
+        f"Brier score before and after scaling {model['rawBrier']:.4f} → {model['brier']:.4f}. Lower is better."
+    )
+    st.caption(
+        f"F1 optimized on Jan–Mar 2018 approvals. On {model['test']:,} later orders, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
     )
 with ask:
     st.subheader("Ask about this period")

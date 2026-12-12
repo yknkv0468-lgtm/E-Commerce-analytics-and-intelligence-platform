@@ -546,3 +546,70 @@ article {
     font-size: 10px;
   }
 }
+.result select {
+  color: var(--ink);
+  background: white;
+}
+.result label {
+  margin-top: 14px;
+  color: #cfdef4;
+}
+.result strong {
+  display: block;
+  margin: 8px 0;
+  line-height: 1.25;
+}
+#decision {
+  font-weight: 600;
+}
+#equation {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.driver {
+  display: grid;
+  grid-template-columns: 220px 1fr 100px;
+  gap: 16px;
+  align-items: center;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  color: var(--green);
+}
+.driver span {
+  color: var(--ink);
+}
+.driver b {
+  text-align: right;
+}
+.axis {
+  position: relative;
+  height: 20px;
+  background: linear-gradient(
+    90deg,
+    transparent calc(50% - 1px),
+    #95a4bb 50%,
+    transparent calc(50% + 1px)
+  );
+}
+.axis i {
+  height: 12px;
+  top: 4px;
+  position: absolute;
+  background: currentColor;
+  border-radius: 3px;
+}
+.driver:has(i[style*="left"]) {
+  color: #b54716;
+}
+@media (max-width: 680px) {
+  .driver {
+    grid-template-columns: 1fr auto;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .axis {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}

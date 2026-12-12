@@ -489,23 +489,60 @@ function estimator() {
     field("goods", "Item total (R$)", 150, 1, 15000) +
     field("freight", "Freight (R$)", 23, 0, 1500) +
     '</div><button type="reset">Reset example</button></form></section>' +
-    '<section class="result"><h2>Estimated late delivery risk</h2><strong id="score" aria-live="polite"></strong><p>Probability of arrival after the promised calendar date.</p><hr><small>Historical test group</small><h2>' +
-    pct(m.baseline * 100) +
-    " arrived late</h2><p>Use this estimate to prioritize review. Extreme inputs can give unreliable results.</p></section></div>" +
-    "<section><h2>How the model was tested</h2><p>Logistic regression learned from " +
-    num(m.train) +
-    " orders approved and delivered before May 2018. Testing used " +
-    num(m.test) +
-    " later approvals with known delivery outcomes.</p>" +
-    table(
-      ["ROC-AUC", "Average precision", "Late orders"],
-      [[m.auc.toFixed(3), m.ap.toFixed(3), num(m.late)]],
-    ) +
-    "<p>The model ranks a random late order above a random on-time order about " +
-    Math.round(100 * m.auc) +
-    "% of the time. This measures ranking quality. Individual probabilities have not been calibrated.</p>" +
-    '<details><summary>View calculation</summary><p>Inputs are buyer and seller state, promised days, weight and freight divided by product value. The model multiplies each input by its fitted weight, adds the intercept and converts the sum to a probability.</p><p id="math"></p></details></section>'
+    `<section class="result"><h2>Late delivery risk</h2>
+<label>Score to explain<select id="mode"><option value="raw">Original probability</option><option value="cal">Platt calibrated</option></select></label>
+<strong id="score" aria-live="polite"></strong><div id="decision"></div>
+<hr><small id="comparison"></small><p>Calibration overestimated later delays. Treat both scores as exploratory, especially for unusual orders.</p></section></div>
+<section><div class="row"><h2>Why this prediction?</h2><span class="pill">SHAP</span></div>
+<p id="equation"></p><div id="drivers"></div>
+<p>Orange increases estimated risk. Teal decreases it. Each value is a change in percentage points (pp) relative to the reference prediction.</p>
+<details><summary>How the explanation works</summary><p>We start with the average selected score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five factors. The exact calculation covers all 32 combinations. Each state is one group and freight is divided by product value. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
+<section><h2>How reliable is this estimate?</h2>
+<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. A lower Brier score means smaller squared probability errors.</p>
+${table(
+  ["Score", "Mean risk", "Brier", "Review cutoff"],
+  [
+    [
+      "Original",
+      pct(m.rawMean, 1),
+      m.rawBrier.toFixed(4),
+      pct(m.rawThreshold, 1),
+    ],
+    ["Platt", pct(m.mean, 1), m.brier.toFixed(4), pct(m.threshold, 1)],
+  ],
+)}
+<p>The cutoff maximized F1 on an earlier validation period. Platt scaling preserves the ranking, so both cutoffs flag the same orders. Scores at or above the cutoff trigger review.</p>
+${table(["Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
+<p>${num(m.metrics.tp)} late orders identified · ${num(m.metrics.fp)} false alerts · ${num(m.metrics.fn)} missed delays</p>
+<details><summary>Training timeline</summary><p>Logistic regression used ${num(m.train)} orders approved before November 2017. Platt scaling used ${num(m.cal)} November–December approvals. F1 tuning used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
   );
+}
+// Exact interventional SHAP for five grouped features. Bit i selects this order's
+// value instead of the reference order's value. Average over the sampled orders.
+function explainRisk(m, parts, calibrated) {
+  const values = Array.from({ length: 32 }, (_, mask) => {
+    let sum = 0;
+    for (const ref of m.background) {
+      let z = m.intercept;
+      parts.forEach((v, i) => {
+        z += mask & (1 << i) ? v : ref[i];
+      });
+      if (calibrated) z = m.offset + m.slope * z;
+      sum += 1 / (1 + Math.exp(-z));
+    }
+    return sum / m.background.length;
+  });
+  const phi = parts.map((_, i) => {
+    let delta = 0;
+    for (let mask = 0; mask < 32; mask++) {
+      if (mask & (1 << i)) continue;
+      const size = mask.toString(2).split("1").length - 1;
+      delta +=
+        (values[mask | (1 << i)] - values[mask]) / [5, 20, 30, 20, 5][size];
+    }
+    return delta;
+  });
+  return { base: values[0], phi };
 }
 function predict() {
   const form = $("#inputs"),
@@ -513,21 +550,62 @@ function predict() {
     w = m.weights;
   if (!form.checkValidity()) {
     $("#score").textContent = "—";
-    $("#math").textContent = "Check the input ranges.";
+    $("#decision").textContent = "Check the input ranges.";
+    for (const s of ["#comparison", "#drivers", "#equation"])
+      $(s).textContent = "";
     return;
   }
-  const x = Object.fromEntries(new FormData(form));
-  const z =
-    m.intercept +
-    w["origin_" + x.origin] +
-    w["region_" + x.region] +
-    w.days * x.days +
-    w.kg * x.kg +
-    (w.ratio * x.freight) / x.goods;
-  $("#score").textContent = pct(1, 1 + Math.exp(-z));
-  $("#math").textContent =
-    "Weighted sum = " + z.toFixed(3) + ". Probability = 1 / (1 + exp(−sum)).";
+  const x = Object.fromEntries(new FormData(form)),
+    ratio = x.freight / x.goods;
+  const parts = [
+    w["origin_" + x.origin],
+    w["region_" + x.region],
+    w.days * x.days,
+    w.kg * x.kg,
+    w.ratio * ratio,
+  ];
+  const z = parts.reduce((a, b) => a + b, m.intercept);
+  const raw = 1 / (1 + Math.exp(-z)),
+    platt = 1 / (1 + Math.exp(-m.offset - m.slope * z));
+  const cal = $("#mode").value === "cal",
+    score = cal ? platt : raw,
+    cut = cal ? m.threshold : m.rawThreshold;
+  $("#score").textContent = pct(score, 1);
+  $("#decision").textContent =
+    (score >= cut ? "Flag for review" : "Below review cutoff") +
+    " · F1 cutoff " +
+    pct(cut, 1);
+  $("#comparison").textContent =
+    "Original " + pct(raw, 1) + "  ·  Platt " + pct(platt, 1);
+  const { base, phi } = explainRisk(m, parts, cal);
+  const signed = (n) =>
+    (n < 0 ? "−" : "+") + Math.abs(100 * n).toFixed(2) + " pp";
+  $("#equation").textContent =
+    "Reference " +
+    pct(base, 1) +
+    "  " +
+    signed(score - base) +
+    "  =  " +
+    pct(score, 1) +
+    " estimated risk";
+  const labels = [
+    "Seller state · " + x.origin,
+    "Buyer state · " + x.region,
+    "Promised window · " + num(x.days) + " days",
+    "Weight · " + num(x.kg) + " kg",
+    "Freight / items · " + pct(ratio, 1),
+  ];
+  const max = Math.max(...phi.map(Math.abs), 1e-10);
+  $("#drivers").innerHTML = phi
+    .map((value, i) => ({ value, label: labels[i] }))
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+    .map(
+      ({ value, label }) =>
+        `<div class="driver"><span>${label}</span><div class="axis"><i style="width:${(49 * Math.abs(value)) / max}%;${value < 0 ? "right:50%" : "left:50%"}"></i></div><b>${signed(value)}</b></div>`,
+    )
+    .join("");
 }
+
 function show() {
   screen = Math.max(
     0,
@@ -576,8 +654,12 @@ function show() {
   }
   if (screen === 4) enableAsk();
   if (screen === 3) {
+    $("#mode").onchange = predict;
     $("#inputs").oninput = predict;
-    $("#inputs").onreset = () => setTimeout(predict, 0);
+    $("#inputs").onreset = () => {
+      $("#mode").value = "raw";
+      setTimeout(predict, 0);
+    };
     $("#inputs").onsubmit = (e) => e.preventDefault();
     predict();
   }
