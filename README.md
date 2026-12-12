@@ -66,7 +66,7 @@ Each answer uses the selected report's calculated values. The assistant shows it
 
 ## Prediction results
 
-Open [Risk estimator](https://olist-sales-delivery.vercel.app/#risk) and expand **Route, basket and history**. The example scores 12.34%, just above the 11.86% review cutoff. Scenario inputs such as distance and historical rates must be set manually. They stay fixed when you change states.
+Open [Risk estimator](https://olist-sales-delivery.vercel.app/#risk) and expand **Route, basket and history**. The example scores 12.34%, above the 7.61% review cutoff. Scenario inputs such as distance and historical rates must be set manually. They stay fixed when you change states.
 
 ### Fifteen predictors at approval
 
@@ -96,22 +96,20 @@ The final fit uses 37,469 approvals before December 2017 delivered by year end. 
 
 ### Compare policies on 25,408 May–August 2018 orders
 
-Both rules maximize January–March validation accuracy subject to catching at least 30% of validation delays. This illustrative floor is a selection constraint, not a guarantee. April gives time to observe deliveries. The same historical test months were used in earlier project versions, so these numbers need confirmation on fresh data.
+The 15-feature model and its SHAP values stay fixed. The former rule prioritized accuracy subject to 30% pooled recall. To catch more delays, choose the highest precision among cutoffs reaching at least 50% recall in **each** validation month. This illustrative minimum gave January, February and March recall of 55.22%, 51.93% and 50.04%. April allows extra time for outcomes. The later months were examined before, so independent confirmation requires fresh orders.
 
-| Metric | Five inputs | Fifteen inputs |
+| Metric | Previous cutoff | Monthly recall rule |
 | --- | ---: | ---: |
-| Cutoff | 7.32% | 11.86% |
-| Accuracy | 75.13% | 92.04% |
-| Precision | 9.51% | 14.48% |
-| Recall | 54.27% | 16.28% |
-| F1 | 0.162 | 0.153 |
-| ROC-AUC | 0.709 | 0.733 |
-| Average precision | 0.0967 | 0.1089 |
-| True alerts | 610 | 183 |
-| False alerts | 5,805 | 1,081 |
-| Delays caught in top 2,540 scores | 301 | 300 |
+| Cutoff | 11.86% | 7.61% |
+| Precision | 14.48% | 10.96% |
+| Recall | 16.28% | 37.10% |
+| F1 | 0.153 | 0.169 |
+| Accuracy | 92.04% | 83.88% |
+| True alerts | 183 | 417 |
+| False alerts | 1,081 | 3,388 |
+| Missed delays | 941 | 707 |
 
-The expanded model ranked orders better overall but missed 941 of 1,124 late deliveries at the selected cutoff. Always predicting on time would give 95.58% accuracy with no delays detected. With equal 10% review capacity the two models were practically tied. Use this demonstration to discuss the cost of missed delays versus unnecessary reviews before choosing an operational policy.
+The extra 234 delays identified come with 2,307 additional false alerts. This policy requires reviewing 3,805 of 25,408 orders. The validation recall floor did not carry over. ROC-AUC stays at 0.733 and average precision at 0.1089. Notebook 03 also compares F1, F2, a 50% cutoff and hypothetical costs. Actual review capacity and costs should guide deployment.
 
 **SHAP.** The estimator computes exact grouped interventional contributions across all 32 subsets of five groups using 128 training examples. The reference mean plus the contributions equals the displayed risk before rounding. These associations depend on the reference sample and do not establish causality.
 

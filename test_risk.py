@@ -33,3 +33,24 @@ for order in [("SP", "RJ", 14, 2, 23 / 150), ("SP", "AM", 50, 2, 0.1)]:
     threshold = m["rawThreshold"]
     assert (score >= threshold) == (order[1] == "RJ")
 print("Passed both sides of the cutoff.")
+
+# Check the monthly constraint against brute-force decisions, including tied scores.
+import pandas as pd
+from train import review_cutoff
+
+dates = pd.Series(pd.date_range("2018-01-01", periods=3, freq="MS").repeat(5))
+labels = pd.Series([1, 1, 0, 0, 0] * 3)
+scores = np.array(
+    [0.9, 0.6, 0.6, 0.2, 0.1, 0.7, 0.5, 0.8, 0.1, 0.2, 0.4, 0.3, 0.7, 0.3, 0.1]
+)
+cuts, sweep = review_cutoff(labels, scores, dates)
+feasible = []
+for row in sweep.itertuples():
+    flags = scores >= row.cutoff
+    recalls = pd.Series(flags)[labels == 1].groupby(dates).mean()
+    if recalls.min() >= 0.5:
+        feasible.append((labels[flags].mean(), row.cutoff))
+    cost = 50 * labels[~flags].sum() + 5 * (1 - labels[flags]).sum()
+    assert np.isclose(row.loss, cost / len(labels))
+assert cuts["Monthly recall"] == max(feasible)[1]
+print("Passed monthly recall, precision and cost checks.")

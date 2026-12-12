@@ -132,7 +132,7 @@ with risk:
     )
     metrics = model["metrics"]
     st.caption(
-        f"Cutoff optimized for accuracy with at least 30% recall on Jan–Mar 2018 approvals. On {model['test']:,} later orders, accuracy {metrics['accuracy']:.2%}, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
+        f"Cutoff optimized for precision with at least 50% recall in each validation month (Jan–Mar 2018). On {model['test']:,} later orders, accuracy {metrics['accuracy']:.2%}, precision {metrics['precision']:.2%}, recall {metrics['recall']:.2%}, F1 {metrics['f1']:.3f}, ROC-AUC {model['auc']:.3f}."
     )
 with ask:
     st.subheader("Ask about this period")

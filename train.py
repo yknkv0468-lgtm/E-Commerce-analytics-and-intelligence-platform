@@ -184,6 +184,39 @@ def choose_cutoff(y, scores, min_recall=0.30):
     return valid.loc[valid.accuracy.idxmax(), "cutoff"], table
 
 
+def review_cutoff(y, scores, dates):
+    """Maximize pooled precision subject to monthly validation recall >= 50%."""
+    previous, table = choose_cutoff(y, scores)
+    table["f2"] = (
+        5 * table.precision * table.recall / (4 * table.precision + table.recall)
+    )
+    columns = []
+    for month in sorted(dates.dt.to_period("M").unique()):
+        late_scores = np.sort(scores[(dates.dt.to_period("M") == month) & (y == 1)])
+        if not len(late_scores):
+            raise ValueError("Monthly recall requires at least one late delivery")
+        col = str(month)
+        columns.append(col)
+        table[col] = (len(late_scores) - late_scores.searchsorted(table.cutoff)) / len(
+            late_scores
+        )
+    feasible = table[table[columns].min(axis=1) >= 0.50]
+    selected = feasible.loc[feasible.precision.idxmax(), "cutoff"]
+    # Illustrative loss per order, in reais.
+    flagged = np.searchsorted(-np.sort(scores)[::-1], -table.cutoff, side="right")
+    caught = np.rint(table.recall * y.sum())
+    table["loss"] = (50 * (y.sum() - caught) + 5 * (flagged - caught)) / len(y)
+    cuts = {
+        "Default": 0.5,
+        "Previous": previous,
+        "Max F1": table.loc[table.f1.idxmax(), "cutoff"],
+        "Max F2": table.loc[table.f2.idxmax(), "cutoff"],
+        "Example cost": table.loc[table.loss.idxmin(), "cutoff"],
+        "Monthly recall": selected,
+    }
+    return cuts, table
+
+
 def evaluate(y, p, threshold):
     tn, fp, fn, tp = confusion_matrix(y, p >= threshold, labels=[0, 1]).ravel().tolist()
     return dict(
@@ -206,7 +239,9 @@ def train(db):
     ]
     # Frozen winner from notebook 03. Refit without repeating the search on each refresh.
     clf = estimator("Logistic", False, fit.late, C=0.1).fit(x, fit.late)
-    threshold = choose_cutoff(tune.late, clf.predict_proba(xv)[:, 1])[0]
+    threshold = review_cutoff(tune.late, clf.predict_proba(xv)[:, 1], tune.approved)[0][
+        "Monthly recall"
+    ]
     p = clf.predict_proba(xt)[:, 1]
     w = dict(zip(x.columns, clf.coef_[0]))
     intercept = clf.intercept_[0]
