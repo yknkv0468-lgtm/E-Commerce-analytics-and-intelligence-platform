@@ -9,7 +9,9 @@ from train import explain, parts
 
 m = json.loads(Path("public/data.json").read_text(encoding="utf-8"))["model"]
 for order in [("SP", "RJ", 14, 2, 23 / 150), ("SP", "AM", 50, 2, 0.1)]:
-    values = parts(m["weights"], *order)
+    values = parts(
+        m["weights"], *order, 360, 5000, 150, "health_beauty", 5, 1, 1, 0.05, 0.05
+    )
 
     def predict(rows):
         z = m["intercept"] + rows.sum(axis=1)

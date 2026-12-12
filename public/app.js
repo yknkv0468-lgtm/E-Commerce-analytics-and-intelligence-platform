@@ -445,6 +445,15 @@ function delivery(s) {
 }
 function estimator() {
   const m = data.model;
+  const options = (key, label, choices, initial) =>
+    `<label>${label}<select name="${key}">${choices.map(([v, t]) => `<option value="${v}" ${v === initial ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
+  const calendar = (id, label, names, initial) =>
+    options(
+      id,
+      label,
+      names.split(" ").map((v, i) => [i + 1, v]),
+      initial,
+    );
   const dropdown = (id, label, initial) =>
     "<label>" +
     label +
@@ -481,23 +490,44 @@ function estimator() {
     value +
     '"></label>';
   return (
-    '<div class="grid"><section><h2>Order details</h2><p>Change a value to update the estimate for a single-origin shipment.</p><form id="inputs"><div class="grid equal">' +
+    '<div class="grid"><section><h2>Order details</h2><p>15 predictors · Edit the order or expand the additional assumptions.</p><form id="inputs"><div class="grid equal">' +
     dropdown("origin", "Seller state", "SP") +
     dropdown("region", "Buyer state", "RJ") +
     field("days", "Days from approval to deadline", 14, 1, 90) +
     field("kg", "Total weight (kg)", 2, 0.01, 100) +
     field("goods", "Item total (R$)", 150, 1, 15000) +
     field("freight", "Freight (R$)", 23, 0, 1500) +
-    '</div><button type="reset">Reset example</button></form></section>' +
+    '</div><details><summary>Route, basket and history</summary><p>These example inputs stay fixed when you change states. Adjust them to match your order. Distance is straight-line. Use the highest-priced item for category and seller.</p><div class="grid equal">' +
+    field("km", "Distance (km)", 360, 0, 5000) +
+    field("volume", "Total volume (cm³)", 5000, 1, 10000000) +
+    field("items", "Item count", 1, 1, 100).replace('step="any"', 'step="1"') +
+    options(
+      "category",
+      "Category",
+      Object.keys(m.weights)
+        .filter((k) => k.startsWith("category_"))
+        .map((k) => [k.slice(9), clean(k.slice(9))]),
+      "health_beauty",
+    ) +
+    calendar(
+      "month",
+      "Purchase month",
+      "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+      5,
+    ) +
+    calendar("weekday", "Purchase day", "Mon Tue Wed Thu Fri Sat Sun", 1) +
+    field("seller", "Seller late rate (%)", 5, 0, 100) +
+    field("route", "State pair late rate (%)", 5, 0, 100) +
+    '</div><p>Use deliveries in the 60 days before approval. Each rate is 100 × (delays + 1) / (deliveries + 20). With no history, use 5%.</p></details><button type="reset">Reset example</button></form></section>' +
     `<section class="result"><h2>Late delivery risk</h2>
 <strong id="score" aria-live="polite"></strong><div id="decision"></div>
 <hr><p>Estimated chance of arriving after the promised date. Use this as a guide for reviewing orders. Unusual orders may have unreliable estimates.</p></section></div>
 <section><div class="row"><h2>Why this prediction?</h2><span class="pill">SHAP</span></div>
 <p id="equation"></p><div id="drivers"></div>
 <p>Orange increases estimated risk. Teal decreases it. Each value is a change in percentage points (pp) relative to the reference prediction.</p>
-<details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five factors. The exact calculation covers all 32 combinations. Each state is one group and freight is divided by product value. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
+<details><summary>How the explanation works</summary><p>We start with the average score for 128 sampled training orders. For each factor, we average its contribution across all possible orders of adding the five groups. The exact calculation covers all 32 combinations. Route combines both states, same-state status and distance. Timing includes promised days, month and weekday. Basket covers weight, volume, category and units. Value combines item total and freight ratio. History combines both late rates. Rounding can affect displayed sums.</p><p>These are model associations. Changing a deadline in the calculator does not prove that changing the real deadline prevents a delay. Some combinations may be uncommon.</p></details></section>
 <section><h2>How reliable is this estimate?</h2>
-<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. We chose the most accurate validation cutoff that caught at least 30% of delays. This minimum is an illustrative business assumption. Scores at or above the cutoff trigger review.</p>
+<p>Of ${num(m.test)} orders approved from May 2018 onward, ${pct(m.baseline, 1)} were late. The model estimated ${pct(m.rawMean, 1)} on average. We chose the most accurate validation cutoff that caught at least 30% of delays. That target did not hold on later orders. Only 16.28% of delays were detected. Scores at or above the cutoff trigger review.</p>
 ${table(["Accuracy", "Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], [[pct(m.metrics.accuracy, 1), pct(m.metrics.precision, 1), pct(m.metrics.recall, 1), m.metrics.f1.toFixed(3), m.auc.toFixed(3), m.ap.toFixed(3)]])}
 <p>${num(m.metrics.tp)} late orders identified · ${num(m.metrics.fp)} false alerts · ${num(m.metrics.fn)} missed delays</p>
 <p>Predicting every delivery on time would score ${pct(1 - m.baseline, 1)} accuracy and miss all delays.</p>
@@ -506,12 +536,12 @@ ${table(["Accuracy", "Precision", "Recall", "F1", "ROC-AUC", "Avg. precision"], 
 ${table(
   ["Model", "Ordinary", "Balanced"],
   [
-    ["Logistic regression", "0.0931", "0.0911"],
-    ["Random Forest", "0.0833", "0.0788"],
-    ["XGBoost", "0.0815", "0.0822"],
+    ["Logistic regression", "0.0903", "0.0839"],
+    ["Random Forest", "0.0815", "0.0822"],
+    ["XGBoost", "0.0802", "0.0760"],
   ],
 )}
-<p>Testing 12 logistic regression settings retained C = 1 with ordinary weights. The final fit used ${num(m.train)} orders approved before December 2017. Cutoff selection used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
+<p>Testing 12 logistic regression settings selected C = 0.1 (mean average precision 0.0950) with ordinary weights. The final fit used ${num(m.train)} orders approved before December 2017. Cutoff selection used ${num(m.tune)} January–March 2018 approvals. Only outcomes known before May entered development. April allowed time for deliveries.</p></details></section>`
   );
 }
 // Exact interventional SHAP for five grouped features. Bit i selects this order's
@@ -545,6 +575,8 @@ function predict() {
     m = data.model,
     w = m.weights;
   if (!form.checkValidity()) {
+    if (form.querySelector("details :invalid"))
+      form.querySelector("details").open = true;
     $("#score").textContent = "—";
     $("#decision").textContent = "Check the input ranges.";
     for (const s of ["#drivers", "#equation"]) $(s).textContent = "";
@@ -553,11 +585,19 @@ function predict() {
   const x = Object.fromEntries(new FormData(form)),
     ratio = x.freight / x.goods;
   const parts = [
-    w["origin_" + x.origin],
-    w["region_" + x.region],
-    w.days * x.days,
-    w.kg * x.kg,
-    w.ratio * ratio,
+    w["origin_" + x.origin] +
+      w["region_" + x.region] +
+      w.same_state * Number(x.origin === x.region) +
+      w.km * Math.log1p(+x.km),
+    (w.days * x.days) / 10 +
+      w["purchase_month_" + x.month] +
+      w["weekday_" + x.weekday],
+    w.kg * Math.log1p(+x.kg) +
+      w.volume * Math.log1p(+x.volume) +
+      w.items * Math.log1p(+x.items) +
+      w["category_" + x.category],
+    w.ratio * Math.log1p(ratio) + w.goods * Math.log1p(+x.goods),
+    (w.seller_rate * x.seller + w.route_rate * x.route) / 10,
   ];
   const z = parts.reduce((a, b) => a + b, m.intercept);
   const score = 1 / (1 + Math.exp(-z)),
@@ -579,11 +619,11 @@ function predict() {
     pct(score, 1) +
     " estimated risk";
   const labels = [
-    "Seller state · " + x.origin,
-    "Buyer state · " + x.region,
-    "Promised window · " + num(x.days) + " days",
-    "Weight · " + num(x.kg) + " kg",
-    "Freight / items · " + pct(ratio, 1),
+    "Route · " + x.origin + " → " + x.region,
+    "Timing · " + num(x.days) + " days",
+    "Basket · " + num(x.kg) + " kg",
+    "Value and freight",
+    "Delivery history",
   ];
   const max = Math.max(...phi.map(Math.abs), 1e-10);
   $("#drivers").innerHTML = phi

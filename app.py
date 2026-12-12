@@ -69,7 +69,41 @@ with risk:
     kg = st.number_input("Weight in kg", 0.01, 100.0, 2.0)
     goods = st.number_input("Item value in reais", 1.0, 15000.0, 150.0)
     freight = st.number_input("Freight in reais", 0.0, 1500.0, 23.0)
-    values = parts(w, origin, region, days, kg, freight / goods)
+    with st.expander("Route, basket and history"):
+        st.caption(
+            "These scenario inputs stay fixed when states change. Choose the highest-priced item's seller and category."
+        )
+        km = st.number_input("Straight-line distance (km)", 0.0, 5000.0, 360.0)
+        volume = st.number_input("Total volume (cm³)", 1.0, 10000000.0, 5000.0)
+        items = st.number_input("Item count", 1, 100, 1)
+        categories = [k[9:] for k in w if k.startswith("category_")]
+        category = st.selectbox(
+            "Category", categories, index=categories.index("health_beauty")
+        )
+        month = st.selectbox("Purchase month", range(1, 13), index=4)
+        weekday = st.selectbox("Purchase weekday (Monday = 1)", range(1, 8))
+        st.caption(
+            "Prior 60 days. Each percentage equals 100 × (delays + 1) / (deliveries + 20)."
+        )
+        seller = st.number_input("Seller late rate (%)", 0.0, 100.0, 5.0)
+        route = st.number_input("State pair late rate (%)", 0.0, 100.0, 5.0)
+    values = parts(
+        w,
+        origin,
+        region,
+        days,
+        kg,
+        freight / goods,
+        km,
+        volume,
+        goods,
+        category,
+        month,
+        weekday,
+        items,
+        seller / 100,
+        route / 100,
+    )
     base, phi, score = explain(model, values)
     cutoff = model["rawThreshold"]
     st.metric("Estimated late delivery risk", f"{score:.2%}")
@@ -82,11 +116,11 @@ with risk:
     drivers = pd.DataFrame(
         {
             "Factor": [
-                f"Seller {origin}",
-                f"Buyer {region}",
-                "Promised days",
-                "Weight",
-                "Freight / items",
+                "Route",
+                "Timing",
+                "Basket",
+                "Value and freight",
+                "Delivery history",
             ],
             "Change (pp)": 100 * phi,
         }

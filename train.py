@@ -13,19 +13,45 @@ from sklearn.metrics import (
 from scipy.special import expit
 
 
+from pathlib import Path
+
+
 def orders(db):
-    return db.sql("""
-        SELECT approved, arrived, late, origin, region, promised-approved AS days,
-               grams/1000 AS kg, freight/goods AS ratio
-        FROM sales WHERE origins=1 AND approved IS NOT NULL AND late IS NOT NULL
-          AND grams IS NOT NULL AND goods>0 AND promised>=approved
-        ORDER BY approved,order_id
-    """).df()
+    return db.sql(Path(__file__).with_name("delivery.sql").read_text()).df()
 
 
 def features(rows):
+    data = rows[
+        [
+            "origin",
+            "region",
+            "category",
+            "days",
+            "kg",
+            "ratio",
+            "km",
+            "same_state",
+            "volume",
+            "goods",
+            "purchase_month",
+            "weekday",
+            "items",
+            "seller_rate",
+            "route_rate",
+        ]
+    ].copy()
+    data["km"] = data.km.fillna(500)
+    data["volume"] = data.volume.fillna(5000)
+    for col in ["kg", "ratio", "km", "volume", "goods", "items"]:
+        data[col] = np.log1p(data[col])
+    data.days = data.days / 10
+    data.same_state = data.same_state.astype(float)
+    data.seller_rate *= 10
+    data.route_rate *= 10
     return pd.get_dummies(
-        rows[["days", "kg", "ratio", "origin", "region"]], dtype=float
+        data,
+        columns=["origin", "region", "category", "purchase_month", "weekday"],
+        dtype=float,
     )
 
 
@@ -179,16 +205,17 @@ def train(db):
         features(r).reindex(columns=x.columns, fill_value=0) for r in [tune, test]
     ]
     # Frozen winner from notebook 03. Refit without repeating the search on each refresh.
-    clf = estimator("Logistic", False, fit.late, C=1.0).fit(x, fit.late)
+    clf = estimator("Logistic", False, fit.late, C=0.1).fit(x, fit.late)
     threshold = choose_cutoff(tune.late, clf.predict_proba(xv)[:, 1])[0]
     p = clf.predict_proba(xt)[:, 1]
     w = dict(zip(x.columns, clf.coef_[0]))
     intercept = clf.intercept_[0]
     # Store only the five score components per sampled order, without IDs.
     background = [
-        parts(w, r.origin, r.region, r.days, r.kg, r.ratio)
-        for r in fit.sample(128, random_state=42).itertuples()
+        row_parts(w, r) for r in fit.sample(128, random_state=42).itertuples()
     ]
+    check = np.array([sum(row_parts(w, r)) for r in test.itertuples()])
+    np.testing.assert_allclose(expit(check + intercept), p, atol=1e-10)
     return dict(
         weights=w,
         intercept=intercept,
@@ -207,14 +234,61 @@ def train(db):
     )
 
 
-def parts(w, origin, region, days, kg, ratio):
+GROUPS = ["Route", "Timing", "Basket", "Value and freight", "Delivery history"]
+
+
+def parts(
+    w,
+    origin,
+    region,
+    days,
+    kg,
+    ratio,
+    km,
+    volume,
+    goods,
+    category,
+    purchase_month,
+    weekday,
+    items,
+    seller_rate,
+    route_rate,
+):
     return [
-        w["origin_" + origin],
-        w["region_" + region],
-        w["days"] * days,
-        w["kg"] * kg,
-        w["ratio"] * ratio,
+        w.get("origin_" + origin, 0)
+        + w.get("region_" + region, 0)
+        + w["same_state"] * (origin == region)
+        + w["km"] * np.log1p(km if pd.notna(km) else 500),
+        w["days"] * days / 10
+        + w.get(f"purchase_month_{purchase_month}", 0)
+        + w.get(f"weekday_{weekday}", 0),
+        w["kg"] * np.log1p(kg)
+        + w["volume"] * np.log1p(volume if pd.notna(volume) else 5000)
+        + w["items"] * np.log1p(items)
+        + w.get("category_" + category, 0),
+        w["ratio"] * np.log1p(ratio) + w["goods"] * np.log1p(goods),
+        10 * (w["seller_rate"] * seller_rate + w["route_rate"] * route_rate),
     ]
+
+
+def row_parts(w, r):
+    return parts(
+        w,
+        r.origin,
+        r.region,
+        r.days,
+        r.kg,
+        r.ratio,
+        r.km,
+        r.volume,
+        r.goods,
+        r.category,
+        r.purchase_month,
+        r.weekday,
+        r.items,
+        r.seller_rate,
+        r.route_rate,
+    )
 
 
 def explain(model, values):

@@ -23,7 +23,7 @@ python -m pip install -r requirements-notebooks.txt
 python -m jupyter lab
 ```
 
-To rerun any notebook from a GitHub checkout, extract the [original Olist dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) directly into `data/raw/`. Keep the original filenames. The geolocation CSV is optional and ignored. The full study ZIP includes the eight required files. Open any notebook and choose **Restart Kernel and Run All Cells**. The notebooks read local files without changing dashboard data. Compare results with **Full dataset** on the website.
+To rerun any notebook from a GitHub checkout, extract the [original Olist dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) directly into `data/raw/`. Keep the original filenames. Notebook 03 and the full rebuild require the geolocation CSV. The study ZIP includes all nine files. Open any notebook and choose **Restart Kernel and Run All Cells**. The notebooks read local files without changing dashboard data. Compare results with **Full dataset** on the website.
 
 ## Three findings
 
@@ -40,7 +40,7 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 1. **[prepare.sql](prepare.sql)** joins products, sellers and English category labels to each order line. It aggregates items, payments and reviews separately before joining to orders. Two items and two payments would create four joined rows if matched directly. The resulting sales table has one row per delivered order.
 2. **[questions.sql](questions.sql)** answers nine questions using a view called selected. The Python script changes its date range for each report. Categories use the actual price of each item. A seller is counted once per order. Shared orders carry the same delivery outcome and rating for all participating sellers. Split payments are assigned to the largest payment part.
 3. **[analyze.py](analyze.py)** reads Olist CSVs with DuckDB, checks totals, prints a pandas summary, and writes a flat Power BI file plus the small web report. Missing ratings (646 orders) and missing delivery outcomes (8) stay blank. Buyer counts use customer_unique_id across purchases.
-4. **[train.py](train.py)** fits logistic regression. The inputs are seller state, buyer state, promised days after approval, kilograms and freight divided by item value. The label is actual arrival date later than promised date. Arrival and reviews are excluded from the inputs.
+4. **[train.py](train.py)** fits logistic regression. The 15 inputs come from [delivery.sql](delivery.sql), described below. The label is actual arrival date later than promised date. Arrival and reviews are excluded from the inputs.
 5. **[segments.py](segments.py)** groups customers with K-Means. **[assistant.py](assistant.py)** prepares the question index and computes answers from each report.
 6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. The browser handles questions locally. No API key is required.
 
@@ -66,41 +66,54 @@ Each answer uses the selected report's calculated values. The assistant shows it
 
 ## Prediction results
 
-Try the [risk estimator](https://olist-sales-delivery.vercel.app/#risk). The default example scores 12.93% and exceeds the 7.32% review cutoff. The five SHAP contributions explain the change from the 4.19% reference score.
+Open [Risk estimator](https://olist-sales-delivery.vercel.app/#risk) and expand **Route, basket and history**. The example scores 12.34%, just above the 11.86% review cutoff. Scenario inputs such as distance and historical rates must be set manually. They stay fixed when you change states.
+
+### Fifteen predictors at approval
+
+| SHAP group | Inputs |
+| --- | --- |
+| Route | Seller state, buyer state, same-state flag, Haversine distance |
+| Timing | Days from approval to promised date, purchase month, weekday |
+| Basket | Total kilograms, total cubic centimeters, category, item count |
+| Value and freight | Item total, freight divided by item total |
+| Delivery history | Seller delay rate, origin–destination state pair delay rate |
+
+Use the highest-priced line for seller, seller ZIP and category. The smallest line number breaks ties. Distance uses median coordinates for each ZIP prefix and represents straight-line distance. For 475 unmatched orders we assume 500 km. The same 95,927 orders qualify for both experiments. We also changed preprocessing by log-transforming skewed fields and rescaling days and rates. Encoded categories absent during fitting have zero coefficients.
+
+For each approval, count eligible arrivals in the preceding 60 calendar days. Exclude approval day itself and later arrivals. The smoothed rate equals (late deliveries + 1) / (deliveries + 20), giving a 5% starting assumption. History updates as past deliveries become known, including during the test period. Notebook 03 checks the SQL rates against independent date searches for every order.
 
 ### Model selection
 
-[Notebook 03](notebooks/03_Delivery_Prediction.ipynb) runs four expanding training windows. Each validation month from August through November 2017 follows a month reserved for deliveries. Only outcomes known before the validation month enter training. The same order features and splits apply to each candidate. Mean average precision (AP) measures the ability to rank rare delays highly across those four months.
+Average precision (AP) averaged over four monthly validation folds from August to November 2017 was the selection metric. Class weights were computed separately on each training fold. The best initial family was logistic regression. Of 12 tuning configurations, ordinary logistic regression with C = 0.1 led at 0.0950 mean AP. The five-input model scored 0.0931. The two tree ensembles were benchmarked at fixed settings.
 
-| Model | Ordinary AP | Class-balanced AP |
+| Before tuning | Ordinary AP | Balanced AP |
 | --- | ---: | ---: |
-| Logistic regression | 0.0931 | 0.0911 |
-| Random Forest | 0.0833 | 0.0788 |
-| XGBoost | 0.0815 | 0.0822 |
+| Logistic regression | 0.0903 | 0.0839 |
+| Random Forest | 0.0815 | 0.0822 |
+| XGBoost | 0.0802 | 0.0760 |
 
-The search tested six values of C with and without balancing for the leading family. Ordinary logistic regression with C = 1 stayed first. The search yielded no additional AP gain. The published training script refits this fixed configuration. The notebook reruns selection and checks the deployed coefficients. The other two families were benchmarked at fixed settings. These results apply to the settings and months tested.
+The final fit uses 37,469 approvals before December 2017 delivered by year end. December approvals are reserved for testing Platt scaling in the notebook. Scaling worsened Brier error from 0.04099 to 0.04594 on later orders. Only original probabilities appear in the dashboard. The average score was 4.68% versus 4.42% actually late.
 
-### Review policy and evaluation
+### Compare policies on 25,408 May–August 2018 orders
 
-- Fit the selected model on 37,469 approvals through November 2017 delivered before January 2018. Incomplete deliveries at the cutoff may bias the sample.
-- Reserve 5,655 December approvals for the notebook calibration experiment. On later orders, Platt scaling increased Brier error from 0.04141 to 0.04659. The dashboard uses the original score.
-- On 20,294 January–March 2018 approvals with outcomes known before May, maximize accuracy subject to at least 30% recall. This illustrative minimum prevents selecting a rule that ignores all delays. Replace it with a real operating requirement when available. April gives time for orders to arrive.
-- Evaluate on the same 25,408 May–August orders used in earlier project reports. Those orders were excluded from this search. This is a retrospective backtest and a fresh period would help verify generalization.
+Both rules maximize January–March validation accuracy subject to catching at least 30% of validation delays. This illustrative floor is a selection constraint, not a guarantee. April gives time to observe deliveries. The same historical test months were used in earlier project versions, so these numbers need confirmation on fresh data.
 
-| Metric | Previous dashboard | Updated dashboard |
+| Metric | Five inputs | Fifteen inputs |
 | --- | ---: | ---: |
-| Accuracy | 65.35% | 75.13% |
-| Precision | 7.79% | 9.51% |
-| Recall | 63.08% | 54.27% |
-| F1 | 0.139 | 0.162 |
-| ROC-AUC | 0.690 | 0.709 |
-| Average precision | 0.087 | 0.097 |
-| Delays flagged | 709 | 610 |
-| False alerts | 8,388 | 5,805 |
+| Cutoff | 7.32% | 11.86% |
+| Accuracy | 75.13% | 92.04% |
+| Precision | 9.51% | 14.48% |
+| Recall | 54.27% | 16.28% |
+| F1 | 0.162 | 0.153 |
+| ROC-AUC | 0.709 | 0.733 |
+| Average precision | 0.0967 | 0.1089 |
+| True alerts | 610 | 183 |
+| False alerts | 5,805 | 1,081 |
+| Delays caught in top 2,540 scores | 301 | 300 |
 
-The changed training window and cutoff reduced false alerts at the expense of catching fewer delays. Always predicting on time would reach 95.58% accuracy and miss all 1,124 delays. Mean predicted risk was 5.48% versus 4.42% observed. Treat the output as an exploratory prioritization aid.
+The expanded model ranked orders better overall but missed 941 of 1,124 late deliveries at the selected cutoff. Always predicting on time would give 95.58% accuracy with no delays detected. With equal 10% review capacity the two models were practically tied. Use this demonstration to discuss the cost of missed delays versus unnecessary reviews before choosing an operational policy.
 
-**Local SHAP.** Python and JavaScript compute grouped interventional Shapley values directly on the original probability scale. Each state is treated as one feature. Freight and item value form one ratio. All 32 subsets of the five factors are evaluated against the same 128 sampled training orders. For each factor we average the change across all possible insertion orders. The reference mean plus the five contributions equals the displayed prediction before rounding. The choice of reference matters. Mixing correlated inputs can produce unusual combinations, and contributions do not establish causality.
+**SHAP.** The estimator computes exact grouped interventional contributions across all 32 subsets of five groups using 128 training examples. The reference mean plus the contributions equals the displayed risk before rounding. These associations depend on the reference sample and do not establish causality.
 
 ## Run it
 
@@ -117,7 +130,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-To rebuild, extract the [original Olist files](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) to data/raw/ and run `python analyze.py data/raw`. The full study download already includes the input CSVs. Geolocation coordinates are unnecessary for this state-level analysis.
+To rebuild, extract the [original Olist files](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) to data/raw/ and run `python analyze.py data/raw`. The full study download already includes the input CSVs. Keep the geolocation file in this folder for distance calculations.
 
 ## Power BI Desktop
 
