@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from delivery_inference import load_delivery_bundle
+from src.delivery_inference import load_delivery_bundle
 
 NODE = np.dtype([("feature", "<i4"), ("right", "<i4"), ("value", "<f8")])
 

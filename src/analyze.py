@@ -1,19 +1,19 @@
-"""Refresh the dashboard. Run python analyze.py data/raw from this directory."""
+"""Refresh the dashboard. Run python -m src.analyze data/raw from this directory."""
 
 import json
 from pathlib import Path
 import sys
 import duckdb
 import pandas as pd
-from segments import segment
-import assistant
+from src.customer_model import segment
+from src import assistant
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else "data/raw")
 db = duckdb.connect()
 for file in root.glob("*.csv"):
     name = file.stem.removeprefix("olist_").removesuffix("_dataset")
     db.read_csv(str(file)).create_view(name)
-db.execute(Path("prepare.sql").read_text())
+db.execute(Path("sql/prepare.sql").read_text())
 assert db.sql(
     "SELECT COUNT(*) = COUNT(DISTINCT order_id) AND COUNT(*)=96478 FROM sales"
 ).fetchone()[0]
@@ -34,7 +34,7 @@ periods = {
     "Jan – Aug 2018": ("2018-01-01", "2018-08-31"),
     "Full dataset": ("2016-09-04", "2018-10-17"),
 }
-queries = Path("questions.sql").read_text().strip().rstrip(";").split(";")
+queries = Path("sql/questions.sql").read_text().strip().rstrip(";").split(";")
 reports = {}
 for label, (start, end) in periods.items():
     db.execute(

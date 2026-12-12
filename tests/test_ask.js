@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const handler = require("./api/ask");
+const handler = require("../api/ask");
 const period = "Full dataset";
 const send = async (body, method = "POST", ip = "test") => {
   const res = {

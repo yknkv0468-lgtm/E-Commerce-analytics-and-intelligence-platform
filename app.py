@@ -2,10 +2,10 @@
 
 import json
 from pathlib import Path
-from delivery_inference import load_delivery_bundle, predict_delivery_risk
+from src.delivery_inference import load_delivery_bundle, predict_delivery_risk
 import pandas as pd
 import streamlit as st
-import assistant
+from src import assistant
 
 st.set_page_config(page_title="Olist Analytics", layout="wide")
 data = json.loads(Path("public/data.json").read_text(encoding="utf-8"))
@@ -222,7 +222,7 @@ with ask:
 st.caption("Olist Brazilian E-Commerce Public Dataset • CC BY-NC-SA 4.0")
 
 with profiles:
-    from customer_model import predict as assign_segment
+    from src.customer_model import predict as assign_segment
 
     m = json.loads(Path("public/customers.json").read_text())
     st.subheader("Customer segmentation")

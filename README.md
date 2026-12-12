@@ -1,12 +1,12 @@
 # Olist | Sales and delivery analysis
 
-[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](customer_model.py) · [Gemini endpoint](api/ask.js)
+[Open the interactive report](https://olist-sales-delivery.vercel.app/) · [Nine SQL questions](sql/questions.sql) · [Power BI project](PowerBI/) · [Delivery model](notebooks/03_Delivery_Prediction.ipynb) · [Customer segments](src/customer_model.py) · [Gemini endpoint](api/ask.js)
 
 **Business question.** Where should a Brazilian marketplace focus its efforts to improve buyer satisfaction while sales are rising?
 
 [Explore customer segments](https://olist-sales-delivery.vercel.app/#segments) · [Estimate delivery risk](https://olist-sales-delivery.vercel.app/#risk) · [Ask the dashboard](https://olist-sales-delivery.vercel.app/#ask)
 
-![Sales overview](overview.png)
+![Sales overview](data/overview.png)
 
 ## Notebooks
 
@@ -21,7 +21,7 @@ All three notebooks include saved outputs and charts for reading on GitHub. Star
 To run locally, use Python 3.12 in a virtual environment from the repository root.
 
 ```sh
-python -m pip install -r requirements-notebooks.txt
+python -m pip install -r notebooks/requirements.txt
 python -m jupyter lab
 ```
 
@@ -39,12 +39,12 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 
 ## How to follow the work
 
-1. **[prepare.sql](prepare.sql)** joins products, sellers and English category labels to each order line. It aggregates items, payments and reviews separately before joining to orders. Two items and two payments would create four joined rows if matched directly. The resulting sales table has one row per delivered order.
-2. **[questions.sql](questions.sql)** answers nine questions using a view called selected. The Python script changes its date range for each report. Categories use the actual price of each item. A seller is counted once per order. Shared orders carry the same delivery outcome and rating for all participating sellers. Split payments are assigned to the largest payment part.
-3. **[analyze.py](analyze.py)** reads Olist CSVs with DuckDB, checks totals, prints a pandas summary, and writes a flat Power BI file plus the small web report. Missing ratings (646 orders) and missing delivery outcomes (8) stay blank. Buyer counts use customer_unique_id across purchases.
-4. **[Notebook 03](notebooks/03_Delivery_Prediction.ipynb)** trains the delay model from [delivery.sql](delivery.sql). An order is late if the actual delivery date exceeds the promised date. Only prior outcomes enter the history features. [delivery_inference.py](delivery_inference.py) handles scoring and explanations.
-5. **[segments.py](segments.py)** groups customers with K-Means. **[assistant.py](assistant.py)** prepares the question index and computes answers from each report.
-6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. The browser handles questions locally. No API key is required.
+1. **[sql/prepare.sql](sql/prepare.sql)** joins products, sellers and English category labels to each order line. It aggregates items, payments and reviews separately before joining to orders. Two items and two payments would create four joined rows if matched directly. The resulting sales table has one row per delivered order.
+2. **[sql/questions.sql](sql/questions.sql)** answers nine questions using a view called selected. The Python script changes its date range for each report. Categories use the actual price of each item. A seller is counted once per order. Shared orders carry the same delivery outcome and rating for all participating sellers. Split payments are assigned to the largest payment part.
+3. **[src/analyze.py](src/analyze.py)** reads Olist CSVs with DuckDB, checks totals, prints a pandas summary, and writes a flat Power BI file plus the small web report. Missing ratings (646 orders) and missing delivery outcomes (8) stay blank. Buyer counts use customer_unique_id across purchases.
+4. **[Notebook 03](notebooks/03_Delivery_Prediction.ipynb)** trains the delay model from [sql/delivery.sql](sql/delivery.sql). An order is late if the actual delivery date exceeds the promised date. Only prior outcomes enter the history features. [src/delivery_inference.py](src/delivery_inference.py) handles scoring and explanations.
+5. **[Period segmentation](src/customer_model.py)** groups customers with K-Means. **[src/assistant.py](src/assistant.py)** prepares the question index and computes answers from each report.
+6. **[app.py](app.py)** displays the results in Streamlit. The public website in public/ uses the same numbers, model coefficients and question index. Gemini answers questions through the server with a local fallback.
 
 ## Which buyers could we invite back?
 
@@ -52,9 +52,9 @@ Choose **Full dataset** in the browser for the following numbers. The dashboard 
 
 **Finding** • Out of 73,046 buyers, 395 bought again between 1 June and 29 August. The repeat-buyer group returned at 1.88% (40 of 2,129), compared with 0.54% overall. Just five of 2,035 high spenders returned. Consider testing replenishment reminders on repeat buyers with a randomized holdout. Historical differences do not establish marketing lift.
 
-[Customer SQL](customer.sql) constructs 15 measures using deliveries and review answers available at each cutoff. The [experiment](customer_model.py) tried 648 settings in February. Six had only one label on the silhouette sample, leaving [642 scored settings](artifacts/customer_search.csv). We shortlisted three to six groups with each covering 2–75% of sampled buyers. Standardized RFM K-Means led the combined ranking on silhouette, Davies–Bouldin and Calinski–Harabasz. Other behavioural features help describe the groups. The bootstrap adjusted Rand index averaged 0.982. February and May fits agreed less closely on fixed February profiles (0.639), so refresh the model and reassess boundaries before applying it to new periods.
+[Customer SQL](sql/customer.sql) constructs 15 measures using deliveries and review answers available at each cutoff. The [experiment](src/customer_model.py) tried 648 settings in February. Six had only one label on the silhouette sample, leaving [642 scored settings](artifacts/customer_search.csv). We shortlisted three to six groups with each covering 2–75% of sampled buyers. Standardized RFM K-Means led the combined ranking on silhouette, Davies–Bouldin and Calinski–Harabasz. Other behavioural features help describe the groups. The bootstrap adjusted Rand index averaged 0.982. February and May fits agreed less closely on fixed February profiles (0.639), so refresh the model and reassess boundaries before applying it to new periods.
 
-With the raw files installed, run `python customer_model.py` to rebuild the search and customer snapshot (public/customers.json), then `python test_customers.py`. Notebook 02 uses saved search results by default and can recompute them with `rerun=True`. It rewrites public/customers.json. The file contains aggregates and sampled component coordinates without buyer IDs.
+With the raw files installed, run `python -m src.customer_model` to rebuild the search and customer snapshot (public/customers.json), then `python -m unittest discover -s tests`. Notebook 02 uses saved search results by default and can recompute them with `rerun=True`. It rewrites public/customers.json. The file contains aggregates and sampled component coordinates without buyer IDs.
 
 ### Separate period-specific benchmark
 
@@ -68,7 +68,7 @@ Open [Customers](https://olist-sales-delivery.vercel.app/#customers) and choose 
 4. Check the result. The full-period silhouette score was 0.374 on a random sample of 1,500 buyers. Scores near one indicate well-separated groups, while scores near zero suggest overlap. Here the boundaries are imperfect. Four is a practical choice and other values may work.
 5. To measure impact, randomly offer a portion of eligible buyers a second-purchase incentive. Compare the share who purchase again within 60 days against a control group. Account for discount costs before recommending expansion.
 
-The groups are fitted separately for each date range. A one-time buyer has one delivered purchase **in that window**. Comparing group sizes across windows does not track people moving between groups. The data checks in segments.py stop the rebuild if the observed split between repeat and one-time buyers changes. Revisit the group names if applying the code to new data.
+The groups are fitted separately for each date range. A one-time buyer has one delivered purchase **in that window**. Comparing group sizes across windows does not track people moving between groups. The data checks in src/customer_model.py stop the rebuild if the observed split between repeat and one-time buyers changes. Revisit the group names if applying the code to new data.
 
 ## How Ask data works
 
@@ -76,7 +76,7 @@ The groups are fitted separately for each date range. A one-time buyer has one d
 
 Gemini returns up to three fact indices and a short interpretation. The server validates indices and retrieves the matching figures from local reports. AI interpretations can still be incorrect. No arbitrary SQL is generated. API failures trigger visibly labeled local matching using the original TF-IDF index. The browser also has saved answers for the suggested questions. The Streamlit client calls the hosted API when you submit.
 
-Deploy the repository root with vercel.json and add GEMINI_API_KEY as a sensitive Production variable in Vercel. Redeploy whenever it changes. Never commit a key or put it in public/. Run `node --test test_ask.js` for offline checks. A static HTTP server only supports local answers. Request limits are five per IP and twenty total per minute per warm instance. These reset on cold starts and are not account-wide spending caps. Set provider quotas independently.
+Deploy the repository root with vercel.json and add GEMINI_API_KEY as a sensitive Production variable in Vercel. Redeploy whenever it changes. Never commit a key or put it in public/. Run `node --test tests/test_ask.js` for offline checks. A static HTTP server only supports local answers. Request limits are five per IP and twenty total per minute per warm instance. These reset on cold starts and are not account-wide spending caps. Set provider quotas independently.
 
 ## Prediction results
 
@@ -125,7 +125,7 @@ The demo uses the latest historical snapshot for each route and seller. Unknown 
 
 ### Rebuild the estimator
 
-Run notebook 03 with the notebook dependencies and raw files. Then run `python export_web.py` and `python test_risk.py`. The browser export supports the fitted Random Forest pipeline and fails explicitly if a different family wins. Only load trusted model files. The previous 15-feature training code remains in `train.py` for reference. Running `analyze.py` refreshes the analytics tables independently.
+Run notebook 03 with the notebook dependencies and raw files. Then run `python -m src.export_web` and `python -m unittest discover -s tests`. The browser export supports the fitted Random Forest pipeline and fails explicitly if a different family wins. Only load trusted model files. Running `src/analyze.py` refreshes the analytics tables independently.
 
 ## Run it
 
@@ -142,13 +142,13 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-To rebuild, extract the [original Olist files](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) to data/raw/ and run `python analyze.py data/raw`. The full study download already includes the input CSVs. Keep the geolocation file in this folder for distance calculations.
+To rebuild, extract the [original Olist files](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) to data/raw/ and run `python -m src.analyze data/raw`. The full study download already includes the input CSVs. Keep the geolocation file in this folder for distance calculations.
 
 ## Power BI Desktop
 
 Open **PowerBI/Olist.pbip** with a recent Windows release of Power BI Desktop with PBIP/PBIR support. Click Refresh and select anonymous access for the public GitHub CSV if prompted. The three report pages cover sales, customers and delivery. The year slicer defaults to all years. Compare it with Full dataset in the web report.
 
-The model reads [data/orders.csv](data/orders.csv) from this branch. For offline refresh replace the Web.Contents call in Transform Data > Orders > Advanced Editor with File.Contents pointing to the absolute local CSV path. [Orders.pq](PowerBI/Orders.pq) and [Measures.dax](PowerBI/Measures.dax) are readable copies of the query and formulas. The report JSON was validated against Microsoft schemas. Rendering and refresh have not been tested in Power BI Desktop.
+The model reads [data/orders.csv](data/orders.csv) from this branch. For offline refresh replace the Web.Contents call in Transform Data > Orders > Advanced Editor with File.Contents pointing to the absolute local CSV path. The [semantic model](PowerBI/Olist.SemanticModel/model.bim) contains the Power Query source and DAX measures. The report JSON was validated against Microsoft schemas. Rendering and refresh have not been tested in Power BI Desktop.
 
 ## Attribution
 
