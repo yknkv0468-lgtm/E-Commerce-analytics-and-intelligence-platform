@@ -1,0 +1,5 @@
+duckdb==1.4.3
+pandas==2.2.3
+numpy==2.3.5
+scikit-learn==1.8.0
+streamlit==1.51.0

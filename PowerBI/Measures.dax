@@ -1,0 +1,21 @@
+Product sales = SUM(Orders[goods])
+
+Delivered orders = COUNTROWS(Orders)
+
+Average order = AVERAGE(Orders[goods])
+
+Buyers = DISTINCTCOUNT(Orders[customer])
+
+Repeat buyers = COUNTROWS(FILTER(VALUES(Orders[customer]), CALCULATE(COUNTROWS(Orders)) > 1)) + 0
+
+Repeat share = DIVIDE([Repeat buyers], [Buyers])
+
+Spend per buyer = DIVIDE([Product sales], [Buyers])
+
+Late share = AVERAGE(Orders[late])
+
+Average rating = AVERAGE(Orders[rating])
+
+Late orders = SUM(Orders[late])
+
+Rated orders = COUNT(Orders[rating])

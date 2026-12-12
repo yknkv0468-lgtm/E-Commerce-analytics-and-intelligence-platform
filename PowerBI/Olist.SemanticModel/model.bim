@@ -1,0 +1,148 @@
+{
+  "compatibilityLevel": 1567,
+  "model": {
+    "culture": "en-US",
+    "sourceQueryCulture": "en-US",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "tables": [
+      {
+        "name": "Orders",
+        "columns": [
+          {
+            "name": "purchased",
+            "dataType": "dateTime",
+            "sourceColumn": "purchased",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "customer",
+            "dataType": "int64",
+            "sourceColumn": "customer",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "region",
+            "dataType": "string",
+            "sourceColumn": "region",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "goods",
+            "dataType": "decimal",
+            "sourceColumn": "goods",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "late",
+            "dataType": "int64",
+            "sourceColumn": "late",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "rating",
+            "dataType": "double",
+            "sourceColumn": "rating",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "Month",
+            "dataType": "string",
+            "sourceColumn": "Month",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "Year",
+            "dataType": "string",
+            "sourceColumn": "Year",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "Service",
+            "dataType": "string",
+            "sourceColumn": "Service",
+            "summarizeBy": "none"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Product sales",
+            "expression": "SUM(Orders[goods])",
+            "formatString": "\"R$\" #,0.00"
+          },
+          {
+            "name": "Delivered orders",
+            "expression": "COUNTROWS(Orders)",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Average order",
+            "expression": "AVERAGE(Orders[goods])",
+            "formatString": "\"R$\" #,0.00"
+          },
+          {
+            "name": "Buyers",
+            "expression": "DISTINCTCOUNT(Orders[customer])",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Repeat buyers",
+            "expression": "COUNTROWS(FILTER(VALUES(Orders[customer]), CALCULATE(COUNTROWS(Orders)) > 1)) + 0",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Repeat share",
+            "expression": "DIVIDE([Repeat buyers], [Buyers])",
+            "formatString": "0.00%"
+          },
+          {
+            "name": "Spend per buyer",
+            "expression": "DIVIDE([Product sales], [Buyers])",
+            "formatString": "\"R$\" #,0.00"
+          },
+          {
+            "name": "Late share",
+            "expression": "AVERAGE(Orders[late])",
+            "formatString": "0.00%"
+          },
+          {
+            "name": "Average rating",
+            "expression": "AVERAGE(Orders[rating])",
+            "formatString": "0.00"
+          },
+          {
+            "name": "Late orders",
+            "expression": "SUM(Orders[late])",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Rated orders",
+            "expression": "COUNT(Orders[rating])",
+            "formatString": "#,0"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Orders",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Download = Web.Contents(\"https://raw.githubusercontent.com/yknkv0468-lgtm/commerceiq-olist/sales-and-delivery/data/orders.csv\"),",
+                "    Csv = Csv.Document(Download, [Delimiter=\",\", Columns=6, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),",
+                "    Headers = Table.PromoteHeaders(Csv, [PromoteAllScalars=true]),",
+                "    Missing = Table.ReplaceValue(Headers, \"\", null, Replacer.ReplaceValue, {\"late\",\"rating\"}),",
+                "    Typed = Table.TransformColumnTypes(Missing,{{\"purchased\", type date},{\"customer\", Int64.Type},{\"region\", type text},{\"goods\", Currency.Type},{\"late\", Int64.Type},{\"rating\", type number}}, \"en-US\"),",
+                "    Month = Table.AddColumn(Typed, \"Month\", each Date.ToText([purchased], \"yyyy-MM\"), type text),",
+                "    Year = Table.AddColumn(Month, \"Year\", each Date.ToText([purchased], \"yyyy\"), type text),",
+                "    Service = Table.AddColumn(Year, \"Service\", each if [late]=null then \"Unknown\" else if [late]=1 then \"Late\" else \"On time\", type text)",
+                "in",
+                "    Service"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

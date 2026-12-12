@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Olist | Sales &amp; delivery analysis</title>
+    <meta
+      name="description"
+      content="Explore Brazilian e-commerce sales, repeat purchases and late deliveries across 96,478 delivered Olist orders."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="box.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="row wrap">
+        <div class="brand">
+          <img width="34" src="box.svg" alt="" /> Olist <span>Analytics</span>
+        </div>
+        <nav aria-label="Report pages"></nav>
+        <a
+          class="source"
+          href="https://github.com/yknkv0468-lgtm/commerceiq-olist/tree/sales-and-delivery"
+          target="_blank"
+          rel="noopener"
+          >View code &rarr;</a
+        >
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="row intro">
+        <div>
+          <div class="eyebrow">BRAZIL &nbsp; / &nbsp; E-COMMERCE</div>
+          <h1 id="title">Sales overview</h1>
+        </div>
+        <div id="filters">
+          <select id="period" aria-label="Purchase period"></select
+          ><button id="download">↓ &nbsp; Export CSV</button>
+        </div>
+      </div>
+      <div id="report">Reading Olist data…</div>
+    </main>
+    <footer class="wrap">
+      <div class="row">
+        <span
+          >Independent portfolio analysis ·
+          <a href="https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce"
+            >Olist dataset</a
+          >
+          ·
+          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"
+            >CC BY-NC-SA 4.0</a
+          ></span
+        >
+        <span>Brazilian reais (R$) &nbsp; · &nbsp; 2016–2018</span>
+      </div>
+    </footer>
+    <script src="plotly.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

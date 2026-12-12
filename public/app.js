@@ -1,0 +1,511 @@
+const $ = (selector) => document.querySelector(selector);
+const num = (n) =>
+  Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const money = (n) => "R$ " + num(n);
+const pct = (part, whole = 100) => ((100 * part) / whole).toFixed(2) + "%";
+const short = (n) => "R$ " + (n / 1e6).toFixed(2) + "M";
+const clean = (s) =>
+  s
+    .replaceAll("_", " ")
+    .replace(/^./, (v) => v.toUpperCase())
+    .replace("Boleto", "Bank slip")
+    .replace("Sports leisure", "Sports & leisure")
+    .replace("Furniture decor", "Furniture & decor")
+    .replace("Computers accessories", "Computers & accessories")
+    .replace("Bed bath table", "Bed, bath & table")
+    .replace("Health beauty", "Health & beauty")
+    .replace("Watches gifts", "Watches & gifts");
+const states = {
+  AC: "Acre",
+  AL: "Alagoas",
+  AM: "Amazonas",
+  AP: "Amapá",
+  BA: "Bahia",
+  CE: "Ceará",
+  DF: "Federal District",
+  ES: "Espírito Santo",
+  GO: "Goiás",
+  MA: "Maranhão",
+  MG: "Minas Gerais",
+  MS: "Mato Grosso do Sul",
+  MT: "Mato Grosso",
+  PA: "Pará",
+  PB: "Paraíba",
+  PE: "Pernambuco",
+  PI: "Piauí",
+  PR: "Paraná",
+  RJ: "Rio de Janeiro",
+  RN: "Rio Grande do Norte",
+  RO: "Rondônia",
+  RR: "Roraima",
+  RS: "Rio Grande do Sul",
+  SC: "Santa Catarina",
+  SE: "Sergipe",
+  SP: "São Paulo",
+  TO: "Tocantins",
+};
+const pages = ["Overview", "Customers", "Delivery", "Risk estimator"];
+const icons = [
+  "M3 18V6h18v12z M3 10h18 M7 14h3",
+  "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
+  "M4 19V9 M10 19V4 M16 19v-6 M2 19h20",
+  "M12 3a9 9 0 1 0 .1 0 M12 7v6l4 2",
+];
+let data,
+  report,
+  screen = 0,
+  metric = "sales",
+  exportsForPage = [];
+function cards(items) {
+  return (
+    '<div class="cards">' +
+    items
+      .map(
+        ([label, value, detail], i) =>
+          '<section><div class="row">' +
+          label +
+          '<span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
+          icons[i] +
+          '"/></svg></span></div><strong>' +
+          value +
+          "</strong><small>" +
+          detail +
+          "</small></section>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function bars(rows, max, teal = false) {
+  return (
+    '<div class="bars ' +
+    (teal ? "teal" : "") +
+    '">' +
+    rows
+      .map(
+        ([label, value, display]) =>
+          '<div class="row"><span>' +
+          label +
+          "</span><b>" +
+          display +
+          '</b></div><div class="track"><div class="fill" style="width:' +
+          (100 * value) / max +
+          '%"></div></div>',
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function table(headers, rows) {
+  return (
+    '<div class="scroll"><table><thead><tr>' +
+    headers.map((v) => "<th>" + v + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    rows
+      .map(
+        (row) =>
+          "<tr>" + row.map((v) => "<td>" + v + "</td>").join("") + "</tr>",
+      )
+      .join("") +
+    "</tbody></table></div>"
+  );
+}
+const note = (title, body) =>
+  '<div class="note"><h3>' + title + "</h3><p>" + body + "</p></div>";
+function plot() {
+  const series = report.months,
+    sales = metric === "sales";
+  const peak = series.reduce((a, b) => (a[metric] > b[metric] ? a : b));
+  const month = new Date(peak.month + "-01T12:00Z").toLocaleString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  $("#peak").textContent =
+    "Peak in " +
+    month +
+    " · " +
+    (sales ? money(peak.sales) : num(peak.orders) + " orders");
+  document
+    .querySelectorAll(".tabs button")
+    .forEach((b) => b.classList.toggle("active", b.dataset.metric === metric));
+  Plotly.react(
+    "trend",
+    [
+      {
+        type: "scatter",
+        mode: "lines+markers",
+        x: series.map((d) => d.month),
+        y: series.map((d) => d[metric]),
+        line: { color: "#255be1", width: 3 },
+        marker: {
+          size: series.map((d) => (d === peak ? 10 : 6)),
+          color: series.map((d) => (d === peak ? "#009a88" : "#255be1")),
+        },
+        fill: "tozeroy",
+        fillcolor: "rgba(37,91,225,.09)",
+        hovertemplate:
+          "%{x|%b %Y}<br>" +
+          (sales ? "R$ %{y:,.2f}" : "%{y:,} orders") +
+          "<extra></extra>",
+      },
+    ],
+    {
+      margin: { t: 17, r: 19, b: 34, l: 47 },
+      font: { family: "Arial", size: 11, color: "#516781" },
+      xaxis: {
+        type: "date",
+        showgrid: false,
+        nticks: 6,
+        tickformat: "%b '%y",
+        fixedrange: true,
+      },
+      yaxis: {
+        gridcolor: "#e9eef6",
+        zeroline: false,
+        rangemode: "tozero",
+        fixedrange: true,
+      },
+      hovermode: "x",
+      hoverlabel: { bgcolor: "#102844", font: { color: "white" } },
+    },
+    { responsive: true, displayModeBar: false },
+  );
+}
+function overview(s) {
+  const r = report,
+    [on, late] = r.service;
+  exportsForPage = ["months", "categories"];
+  return (
+    cards([
+      ["Product sales", short(s.sales), "Excludes freight"],
+      ["Delivered orders", num(s.orders), "By purchase date"],
+      ["Average order", money(s.aov), "Per delivered order"],
+      [
+        "Late deliveries",
+        pct(s.delayed, s.dated),
+        num(s.delayed) + " orders late",
+      ],
+    ]) +
+    '<div class="grid"><section><div class="row"><h2>Monthly performance</h2><div class="tabs"><button data-metric="sales">Sales</button><button data-metric="orders">Orders</button></div></div><p id="peak"></p><div class="chart" id="trend"></div></section>' +
+    '<section><div class="row"><h2>Top categories</h2><span class="pill">By sales</span></div><p>Based on individual product lines</p>' +
+    bars(
+      r.categories
+        .slice(0, 6)
+        .map((c) => [clean(c.category), c.sales, money(Math.round(c.sales))]),
+      r.categories[0].sales,
+      true,
+    ) +
+    "</section></div>" +
+    note(
+      "Late orders averaged " +
+        (on.rating - late.rating).toFixed(2) +
+        " fewer stars",
+      "Buyers rated on-time orders " +
+        on.rating.toFixed(2) +
+        "/5 and late orders " +
+        late.rating.toFixed(2) +
+        '/5. Review delivery performance before expanding sales promotions. <a href="#delivery">Explore deliveries →</a>',
+    ) +
+    "<section><h2>Monthly breakdown</h2>" +
+    table(
+      ["Month", "Product sales", "Orders", "Average order"],
+      r.months
+        .slice()
+        .reverse()
+        .map((x) => [
+          x.month,
+          money(x.sales),
+          num(x.orders),
+          money(x.sales / x.orders),
+        ]),
+    ) +
+    "</section>"
+  );
+}
+function customers(s) {
+  const r = report,
+    one = r.segments[0],
+    repeat = s.buyers - one.buyers;
+  exportsForPage = ["segments", "states", "payments"];
+  return (
+    cards([
+      ["Unique buyers", num(s.buyers), "Across delivered orders"],
+      ["Repeat buyers", num(repeat), "Two or more orders"],
+      ["Repeat share", pct(repeat, s.buyers), "Of buyers in period"],
+      ["Spend per buyer", money(s.sales / s.buyers), "Excludes freight"],
+    ]) +
+    '<div class="grid"><section><h2>Purchase frequency</h2><p>One buyer can place multiple orders.</p>' +
+    table(
+      ["Segment", "Buyers", "Share", "Sales"],
+      r.segments.map((x) => [
+        x.segment,
+        num(x.buyers),
+        pct(x.buyers, s.buyers),
+        money(x.sales),
+      ]),
+    ) +
+    "<small>Segments use the unique buyer ID and purchases within the selected dates.</small></section>" +
+    "<section><h2>Payment methods</h2><p>Order share by largest payment part</p>" +
+    bars(
+      r.payments.map((x) => [
+        clean(x.method),
+        x.orders,
+        pct(x.orders, s.orders),
+      ]),
+      s.orders,
+    ) +
+    "</section></div>" +
+    note(
+      "Test a second-purchase offer",
+      pct(one.buyers, s.buyers) +
+        " of buyers placed one delivered order in this period. Compare equally long purchase windows before drawing conclusions about retention.",
+    ) +
+    "<section><h2>Buyer states</h2>" +
+    table(
+      ["State", "Delivered orders", "Sales", "Late share"],
+      r.states.map((x) => [
+        states[x.region],
+        num(x.orders),
+        money(x.sales),
+        pct(x.late_pct),
+      ]),
+    ) +
+    "</section>"
+  );
+}
+function delivery(s) {
+  const r = report,
+    [on, late] = r.service;
+  exportsForPage = ["service", "delays", "sellers"];
+  return (
+    cards([
+      ["On time", pct(on.orders, s.dated), num(on.orders) + " orders"],
+      [
+        "Late deliveries",
+        num(s.delayed),
+        pct(s.delayed, s.dated) + " of dated orders",
+      ],
+      [
+        "On-time rating",
+        on.rating.toFixed(2) + " / 5",
+        num(on.rated) + " rated orders",
+      ],
+      [
+        "Late rating",
+        late.rating.toFixed(2) + " / 5",
+        num(late.rated) + " rated orders",
+      ],
+    ]) +
+    '<div class="grid equal"><section><h2>Rating by delivery delay</h2><p>Average rating out of five stars</p>' +
+    bars(
+      r.delays.map((x) => [
+        x.delay + " · " + num(x.rated) + " ratings",
+        x.rating,
+        x.rating.toFixed(2),
+      ]),
+      5,
+      true,
+    ) +
+    "</section>" +
+    "<section><h2>Low ratings</h2><p>Share of rated orders with 1 or 2 stars</p>" +
+    bars(
+      r.service.map((x) => [x.delivery, x.poor_pct, pct(x.poor_pct)]),
+      100,
+    ) +
+    "<p>" +
+    num(s.orders - s.dated) +
+    " orders without a delivery date are excluded. Each rated order counts once.</p></section></div>" +
+    note(
+      "Prioritize overdue shipments",
+      "Start by testing early customer updates for orders approaching their promised date. Delays and low ratings are associated, but these data alone cannot establish causation.",
+    ) +
+    "<section><h2>Top 20 sellers by sales</h2><p>Seller ID prefix and dispatch state. Each seller receives their own item sales. All sellers on a shared order inherit its delivery outcome and rating.</p>" +
+    table(
+      ["Seller", "State", "Orders", "Sales", "Late share", "Rating"],
+      r.sellers.map((x) => [
+        x.seller,
+        x.state,
+        num(x.orders),
+        money(x.sales),
+        pct(x.late_pct),
+        x.rating.toFixed(2),
+      ]),
+    ) +
+    "</section>"
+  );
+}
+function estimator() {
+  const m = data.model;
+  const dropdown = (id, label, initial) =>
+    "<label>" +
+    label +
+    '<select name="' +
+    id +
+    '">' +
+    Object.keys(m.weights)
+      .filter((k) => k.startsWith(id + "_"))
+      .map((k) => k.split("_")[1])
+      .map(
+        (code) =>
+          '<option value="' +
+          code +
+          '" ' +
+          (initial === code ? "selected" : "") +
+          ">" +
+          states[code] +
+          " (" +
+          code +
+          ")</option>",
+      )
+      .join("") +
+    "</select></label>";
+  const field = (key, name, value, min, max) =>
+    "<label>" +
+    name +
+    '<input name="' +
+    key +
+    '" type="number" step="any" required min="' +
+    min +
+    '" max="' +
+    max +
+    '" value="' +
+    value +
+    '"></label>';
+  return (
+    '<div class="grid"><section><h2>Order details</h2><p>Change a value to update the estimate for a single-origin shipment.</p><form id="inputs"><div class="grid equal">' +
+    dropdown("origin", "Seller state", "SP") +
+    dropdown("region", "Buyer state", "RJ") +
+    field("days", "Days from approval to deadline", 14, 1, 90) +
+    field("kg", "Total weight (kg)", 2, 0.01, 100) +
+    field("goods", "Item total (R$)", 150, 1, 15000) +
+    field("freight", "Freight (R$)", 23, 0, 1500) +
+    '</div><button type="reset">Reset example</button></form></section>' +
+    '<section class="result"><h2>Estimated late delivery risk</h2><strong id="score" aria-live="polite"></strong><p>Probability of arrival after the promised calendar date.</p><hr><small>Historical test group</small><h2>' +
+    pct(m.baseline * 100) +
+    " arrived late</h2><p>Use this estimate to prioritize review. Extreme inputs can give unreliable results.</p></section></div>" +
+    "<section><h2>How the model was tested</h2><p>Logistic regression learned from " +
+    num(m.train) +
+    " orders approved and delivered before May 2018. Testing used " +
+    num(m.test) +
+    " later approvals with known delivery outcomes.</p>" +
+    table(
+      ["ROC-AUC", "Average precision", "Late orders"],
+      [[m.auc.toFixed(3), m.ap.toFixed(3), num(m.late)]],
+    ) +
+    "<p>The model ranks a random late order above a random on-time order about " +
+    Math.round(100 * m.auc) +
+    "% of the time. This measures ranking quality. Individual probabilities have not been calibrated.</p>" +
+    '<details><summary>View calculation</summary><p>Inputs are buyer and seller state, promised days, weight and freight divided by product value. The model multiplies each input by its fitted weight, adds the intercept and converts the sum to a probability.</p><p id="math"></p></details></section>'
+  );
+}
+function predict() {
+  const form = $("#inputs"),
+    m = data.model,
+    w = m.weights;
+  if (!form.checkValidity()) {
+    $("#score").textContent = "—";
+    $("#math").textContent = "Check the input ranges.";
+    return;
+  }
+  const x = Object.fromEntries(new FormData(form));
+  const z =
+    m.intercept +
+    w["origin_" + x.origin] +
+    w["region_" + x.region] +
+    w.days * x.days +
+    w.kg * x.kg +
+    (w.ratio * x.freight) / x.goods;
+  $("#score").textContent = pct(1, 1 + Math.exp(-z));
+  $("#math").textContent =
+    "Weighted sum = " + z.toFixed(3) + ". Probability = 1 / (1 + exp(−sum)).";
+}
+function show() {
+  screen = Math.max(
+    0,
+    ["overview", "customers", "delivery", "risk"].indexOf(
+      location.hash.slice(1),
+    ),
+  );
+  report = data.periods[$("#period").value];
+  $("nav").innerHTML = pages
+    .map(
+      (p, i) =>
+        '<button class="' +
+        (i === screen ? "active" : "") +
+        '" data-tab="' +
+        i +
+        '">' +
+        p +
+        "</button>",
+    )
+    .join("");
+  $("#title").textContent = [
+    "Sales overview",
+    "Customer behavior",
+    "Delivery & satisfaction",
+    "Late delivery estimator",
+  ][screen];
+  $("#filters").hidden = screen === 3;
+  if ($("#trend")) Plotly.purge("trend");
+  $("#report").innerHTML =
+    [overview, customers, delivery, estimator][screen](report.summary[0]) +
+    (screen === 3
+      ? ""
+      : "<details><summary>Data and definitions</summary><p>Filters use purchase date. Delivered orders only. Product sales sum item prices, excluding freight. Missing arrival dates are omitted from late rates. Ratings are averaged per reviewed order. The full dataset runs from September 2016 to October 2018 with sparse boundary months. Select the two January–August periods for like-for-like comparisons.</p></details>");
+  if (screen === 0) {
+    plot();
+    $(".tabs").onclick = (e) => {
+      if (e.target.dataset.metric) {
+        metric = e.target.dataset.metric;
+        plot();
+      }
+    };
+  }
+  if (screen === 3) {
+    $("#inputs").oninput = predict;
+    $("#inputs").onreset = () => setTimeout(predict, 0);
+    $("#inputs").onsubmit = (e) => e.preventDefault();
+    predict();
+  }
+}
+$("#download").onclick = () => {
+  const lines = ["group,label,metric,value"];
+  for (const key of exportsForPage)
+    for (const row of report[key]) {
+      const [label, ...values] = Object.entries(row);
+      for (const [k, v] of values) lines.push([key, label[1], k, v].join(","));
+    }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([lines.join("\n")], { type: "text/csv" }),
+  );
+  a.download = "olist-" + pages[screen] + "-" + $("#period").value + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+};
+$("nav").onclick = (e) => {
+  if (e.target.dataset.tab)
+    location.hash = ["overview", "customers", "delivery", "risk"][
+      e.target.dataset.tab
+    ];
+};
+$("#period").onchange = show;
+fetch("data.json")
+  .then((r) => r.json())
+  .then((d) => {
+    data = d;
+    $("#period").innerHTML = Object.keys(d.periods)
+      .map((p) => "<option>" + p + "</option>")
+      .join("");
+    window.onhashchange = () => {
+      show();
+      window.scrollTo(0, 0);
+    };
+    show();
+  })
+  .catch(
+    () =>
+      ($("#report").textContent =
+        "Unable to load report. Refresh the page to try again."),
+  );
