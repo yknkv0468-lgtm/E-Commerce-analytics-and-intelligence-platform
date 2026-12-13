@@ -83,10 +83,10 @@ function cards(items) {
     "</div>"
   );
 }
-function bars(rows, max, teal = false) {
+function bars(rows, max, comparison = false) {
   return (
     '<div class="bars ' +
-    (teal ? "teal" : "") +
+    (comparison ? "comparison" : "") +
     '">' +
     rows
       .map(
@@ -119,6 +119,9 @@ function table(headers, rows) {
 }
 const note = (title, body) =>
   '<div class="note"><h3>' + title + "</h3><p>" + body + "</p></div>";
+// Plotly needs resolved colors rather than CSS variable names.
+const theme = getComputedStyle(document.documentElement);
+const color = (name) => theme.getPropertyValue("--" + name).trim();
 function plot() {
   const series = report.months,
     sales = metric === "sales";
@@ -144,13 +147,17 @@ function plot() {
         mode: "lines+markers",
         x: series.map((d) => d.month),
         y: series.map((d) => d[metric]),
-        line: { color: "#255be1", width: 3 },
+        line: { color: color("trend"), width: 3 },
         marker: {
+          opacity: 1,
+          line: { color: "white", width: 1 },
           size: series.map((d) => (d === peak ? 10 : 6)),
-          color: series.map((d) => (d === peak ? "#009a88" : "#255be1")),
+          color: series.map((d) =>
+            d === peak ? color("navy") : color("trend"),
+          ),
         },
         fill: "tozeroy",
-        fillcolor: "rgba(37,91,225,.09)",
+        fillcolor: "rgba(0,132,119,.10)",
         hovertemplate:
           "%{x|%b %Y}<br>" +
           (sales ? "R$ %{y:,.2f}" : "%{y:,} orders") +
@@ -159,7 +166,7 @@ function plot() {
     ],
     {
       margin: { t: 17, r: 19, b: 34, l: 47 },
-      font: { family: "Arial", size: 11, color: "#516781" },
+      font: { family: "Arial", size: 11, color: color("dim") },
       xaxis: {
         type: "date",
         showgrid: false,
@@ -168,13 +175,13 @@ function plot() {
         fixedrange: true,
       },
       yaxis: {
-        gridcolor: "#e9eef6",
+        gridcolor: color("track"),
         zeroline: false,
         rangemode: "tozero",
         fixedrange: true,
       },
       hovermode: "x",
-      hoverlabel: { bgcolor: "#102844", font: { color: "white" } },
+      hoverlabel: { bgcolor: color("navy"), font: { color: "white" } },
     },
     { responsive: true, displayModeBar: false },
   );
@@ -246,7 +253,12 @@ function overview(s) {
     "</section>"
   );
 }
-const buyerColors = ["#255be1", "#8656be", "#c15414", "#008475"];
+const buyerColors = [
+  color("comparison"),
+  "#85589a",
+  color("amber"),
+  color("trend"),
+];
 const buyerKeys = [
   "Days since purchase",
   "Delivered orders",
@@ -365,7 +377,7 @@ function enableBuyer() {
     marker: {
       symbol: "star",
       size: 16,
-      color: "#11263f",
+      color: color("ink"),
       line: { width: 1, color: "white" },
     },
     hovertemplate: "Your example<extra></extra>",
