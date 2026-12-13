@@ -149,17 +149,17 @@ function plot() {
         mode: "lines+markers",
         x: series.map((d) => d.month),
         y: series.map((d) => d[metric]),
-        line: { color: color("accent"), width: 3 },
+        line: { color: color("accent-primary"), width: 3 },
         marker: {
           opacity: 1,
-          line: { color: color("surface"), width: 1 },
+          line: { color: color("bg-surface"), width: 1 },
           size: series.map((d) => (d === peak ? 10 : 6)),
           color: series.map((d) =>
-            d === peak ? color("navy") : color("accent"),
+            d === peak ? color("hero-bg-start") : color("accent-chart-secondary"),
           ),
         },
         fill: "tozeroy",
-        fillcolor: "rgba(61,127,111,.10)",
+        fillcolor: color("accent-chart-fill"),
         hovertemplate:
           "%{x|%b %Y}<br>" +
           (sales ? "R$ %{y:,.2f}" : "%{y:,} orders") +
@@ -177,13 +177,13 @@ function plot() {
         fixedrange: true,
       },
       yaxis: {
-        gridcolor: color("grid"),
+        gridcolor: color("border-subtle"),
         zeroline: false,
         rangemode: "tozero",
         fixedrange: true,
       },
       hovermode: "x",
-      hoverlabel: { bgcolor: color("navy"), font: { color: color("surface") } },
+      hoverlabel: { bgcolor: color("hero-bg-start"), font: { color: color("bg-surface") } },
     },
     { responsive: true, displayModeBar: false },
   );
@@ -255,10 +255,10 @@ function overview(s) {
   );
 }
 const buyerColors = [
-  color("accent"),
-  color("slate"),
-  color("amber"),
-  color("coral"),
+  color("accent-primary"),
+  color("text-secondary"),
+  color("hero-icon-color"),
+  color("text-muted"),
 ];
 const buyerKeys = [
   "Days since purchase",
@@ -378,8 +378,8 @@ function enableBuyer() {
     marker: {
       symbol: "star",
       size: 16,
-      color: color("text"),
-      line: { width: 1, color: color("surface") },
+      color: color("text-primary"),
+      line: { width: 1, color: color("bg-surface") },
     },
     hovertemplate: "Your example<extra></extra>",
   });
@@ -397,8 +397,8 @@ function enableBuyer() {
       },
       yaxis: {
         title: { text: "PC 2" },
-        gridcolor: color("grid"),
-        zerolinecolor: color("grid"),
+        gridcolor: color("border-subtle"),
+        zerolinecolor: color("border-subtle"),
       },
     },
     { responsive: true, displayModeBar: false },
