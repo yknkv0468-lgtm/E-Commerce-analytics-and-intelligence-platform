@@ -71,7 +71,9 @@ function cards(items) {
         ([label, value, detail], i) =>
           '<section><div class="row">' +
           label +
-          '<span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
+          '<span class="icon' +
+          (label.startsWith("Late ") ? " late" : "") +
+          '"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
           icons[i] +
           '"/></svg></span></div><strong>' +
           value +
@@ -83,10 +85,10 @@ function cards(items) {
     "</div>"
   );
 }
-function bars(rows, max, comparison = false) {
+function bars(rows, max, delivery = false) {
   return (
     '<div class="bars ' +
-    (comparison ? "comparison" : "") +
+    (delivery ? "delivery" : "") +
     '">' +
     rows
       .map(
@@ -147,17 +149,17 @@ function plot() {
         mode: "lines+markers",
         x: series.map((d) => d.month),
         y: series.map((d) => d[metric]),
-        line: { color: color("trend"), width: 3 },
+        line: { color: color("accent"), width: 3 },
         marker: {
           opacity: 1,
-          line: { color: "white", width: 1 },
+          line: { color: color("surface"), width: 1 },
           size: series.map((d) => (d === peak ? 10 : 6)),
           color: series.map((d) =>
-            d === peak ? color("navy") : color("trend"),
+            d === peak ? color("navy") : color("accent"),
           ),
         },
         fill: "tozeroy",
-        fillcolor: "rgba(0,132,119,.10)",
+        fillcolor: "rgba(61,127,111,.10)",
         hovertemplate:
           "%{x|%b %Y}<br>" +
           (sales ? "R$ %{y:,.2f}" : "%{y:,} orders") +
@@ -166,7 +168,7 @@ function plot() {
     ],
     {
       margin: { t: 17, r: 19, b: 34, l: 47 },
-      font: { family: "Arial", size: 11, color: color("dim") },
+      font: { family: "Arial", size: 11, color: color("text-muted") },
       xaxis: {
         type: "date",
         showgrid: false,
@@ -175,13 +177,13 @@ function plot() {
         fixedrange: true,
       },
       yaxis: {
-        gridcolor: color("track"),
+        gridcolor: color("grid"),
         zeroline: false,
         rangemode: "tozero",
         fixedrange: true,
       },
       hovermode: "x",
-      hoverlabel: { bgcolor: color("navy"), font: { color: "white" } },
+      hoverlabel: { bgcolor: color("navy"), font: { color: color("surface") } },
     },
     { responsive: true, displayModeBar: false },
   );
@@ -222,7 +224,6 @@ function overview(s) {
           money(Math.round(c.sales)),
         ]),
       ranking[0].sales,
-      true,
     ) +
     "</section></div>" +
     (on.rating == null || late.rating == null
@@ -254,10 +255,10 @@ function overview(s) {
   );
 }
 const buyerColors = [
-  color("comparison"),
-  "#85589a",
+  color("accent"),
+  color("slate"),
   color("amber"),
-  color("trend"),
+  color("coral"),
 ];
 const buyerKeys = [
   "Days since purchase",
@@ -377,8 +378,8 @@ function enableBuyer() {
     marker: {
       symbol: "star",
       size: 16,
-      color: color("ink"),
-      line: { width: 1, color: "white" },
+      color: color("text"),
+      line: { width: 1, color: color("surface") },
     },
     hovertemplate: "Your example<extra></extra>",
   });
@@ -388,8 +389,17 @@ function enableBuyer() {
     {
       margin: { l: 42, r: 12, t: 10, b: 40 },
       legend: { orientation: "h", y: -0.22 },
-      xaxis: { title: { text: "PC 1" } },
-      yaxis: { title: { text: "PC 2" } },
+      font: { color: color("text-muted") },
+      xaxis: {
+        title: { text: "PC 1" },
+        gridcolor: "transparent",
+        zerolinecolor: "transparent",
+      },
+      yaxis: {
+        title: { text: "PC 2" },
+        gridcolor: color("grid"),
+        zerolinecolor: color("grid"),
+      },
     },
     { responsive: true, displayModeBar: false },
   );
@@ -795,6 +805,7 @@ function delivery(s) {
     bars(
       r.service.map((x) => [x.delivery, x.poor_pct, pct(x.poor_pct)]),
       100,
+      true,
     ) +
     "<p>" +
     num(s.orders - s.dated) +
