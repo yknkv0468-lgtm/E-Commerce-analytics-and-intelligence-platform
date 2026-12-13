@@ -182,38 +182,54 @@ function plot() {
 function overview(s) {
   const r = report,
     [on, late] = r.service;
-  exportsForPage = ["months", "categories"];
+  const filtered = !!$("#category").value;
+  const ranking = filtered ? r.states : r.categories;
+  exportsForPage = ["months", filtered ? "states" : "categories"];
   return (
     cards([
-      ["Product sales", short(s.sales), "Excludes freight"],
+      [
+        "Product sales",
+        s.sales >= 1e6 ? short(s.sales) : money(s.sales),
+        "Excludes freight",
+      ],
       ["Delivered orders", num(s.orders), "By purchase date"],
-      ["Average order", money(s.aov), "Per delivered order"],
+      [
+        "Average order",
+        money(s.aov),
+        filtered ? "Category items only" : "Per delivered order",
+      ],
       [
         "Late deliveries",
-        pct(s.delayed, s.dated),
+        s.dated ? pct(s.delayed, s.dated) : "—",
         num(s.delayed) + " orders late",
       ],
     ]) +
     '<div class="grid"><section><div class="row"><h2>Monthly performance</h2><div class="tabs"><button data-metric="sales">Sales</button><button data-metric="orders">Orders</button></div></div><p id="peak"></p><div class="chart" id="trend"></div></section>' +
-    '<section><div class="row"><h2>Top categories</h2><span class="pill">By sales</span></div><p>Based on individual product lines</p>' +
+    `<section><div class="row"><h2>${filtered ? "Top buyer states" : "Top categories"}</h2><span class="pill">By sales</span></div><p>${filtered ? clean($("#category").value) : "Based on individual product lines"}</p>` +
     bars(
-      r.categories
+      ranking
         .slice(0, 6)
-        .map((c) => [clean(c.category), c.sales, money(Math.round(c.sales))]),
-      r.categories[0].sales,
+        .map((c) => [
+          filtered ? states[c.region] : clean(c.category),
+          c.sales,
+          money(Math.round(c.sales)),
+        ]),
+      ranking[0].sales,
       true,
     ) +
     "</section></div>" +
-    note(
-      "Late orders averaged " +
-        (on.rating - late.rating).toFixed(2) +
-        " fewer stars",
-      "Buyers rated on-time orders " +
-        on.rating.toFixed(2) +
-        "/5 and late orders " +
-        late.rating.toFixed(2) +
-        '/5. Review delivery performance before expanding sales promotions. <a href="#delivery">Explore deliveries →</a>',
-    ) +
+    (on.rating == null || late.rating == null
+      ? note(
+          "Delivery ratings",
+          "There are too few reviews to compare on-time and late deliveries for this selection.",
+        )
+      : note(
+          "Delivery ratings",
+          `Buyers rated on-time orders ${on.rating.toFixed(2)}/5 and late orders ${late.rating.toFixed(2)}/5. ` +
+            (filtered
+              ? "Ratings cover the whole order. Sales include only items in this category. Mixed orders can appear in multiple categories."
+              : '<a href="#delivery">Explore deliveries →</a>'),
+        )) +
     "<section><h2>Monthly breakdown</h2>" +
     table(
       ["Month", "Product sales", "Orders", "Average order"],
@@ -224,7 +240,7 @@ function overview(s) {
           x.month,
           money(x.sales),
           num(x.orders),
-          money(x.sales / x.orders),
+          x.orders ? money(x.sales / x.orders) : "—",
         ]),
     ) +
     "</section>"
@@ -1147,6 +1163,10 @@ function show() {
     ),
   );
   report = data.periods[$("#period").value];
+  const category = $("#category");
+  category.hidden = screen !== 0;
+  if (screen === 0 && category.value)
+    report = data.categories[$("#period").value][category.value];
   $("nav").innerHTML = pages
     .map(
       (p, i) =>
@@ -1171,6 +1191,14 @@ function show() {
   if ($("#buyerMap")) Plotly.purge("buyerMap");
   $("#download").hidden = screen === 4;
   if ($("#trend")) Plotly.purge("trend");
+  if (!report) {
+    $("#download").hidden = true;
+    $("#report").innerHTML = note(
+      "No delivered orders",
+      "Choose another period or category to see sales for this selection.",
+    );
+    return;
+  }
   if (screen === 3 && !data.model) {
     $("#report").textContent = "Loading the delivery model…";
     loadForest()
@@ -1224,7 +1252,13 @@ $("#download").onclick = () => {
   a.href = URL.createObjectURL(
     new Blob([lines.join("\n")], { type: "text/csv" }),
   );
-  a.download = "olist-" + pages[screen] + "-" + $("#period").value + ".csv";
+  a.download =
+    "olist-" +
+    pages[screen] +
+    "-" +
+    $("#period").value +
+    (screen === 0 && $("#category").value ? "-" + $("#category").value : "") +
+    ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 };
@@ -1239,13 +1273,20 @@ $("nav").onclick = (e) => {
       "segments",
     ][e.target.dataset.tab];
 };
+$("#category").onchange = show;
 $("#period").onchange = show;
 Promise.all(
-  ["data.json", "customers.json"].map((url) =>
+  ["data.json", "customers.json", "categories.json"].map((url) =>
     fetch(url).then((r) => r.json()),
   ),
 )
-  .then(([d, customers]) => {
+  .then(([d, customers, categories]) => {
+    d.categories = categories;
+    $("#category").add(new Option("All categories", ""));
+    for (const key of [
+      ...new Set(Object.values(categories).flatMap(Object.keys)),
+    ].sort())
+      $("#category").add(new Option(clean(key), key));
     d.customers = customers;
     data = d;
     $("#period").innerHTML = Object.keys(d.periods)

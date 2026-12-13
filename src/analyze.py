@@ -35,6 +35,44 @@ periods = {
     "Full dataset": ("2016-09-04", "2018-10-17"),
 }
 queries = Path("sql/questions.sql").read_text().strip().rstrip(";").split(";")
+
+
+def category_overview(report):
+    result = {}
+    for category, month, region, sales, orders, dated, delayed, on, late in db.sql(
+        Path("sql/category_overview.sql").read_text()
+    ).fetchall():
+        group = result.setdefault(category, {"months": {}, "states": []})
+        values = {"sales": float(sales), "orders": orders}
+        if month:
+            group["months"][month] = values
+        elif region:
+            group["states"].append({"region": region, **values})
+        else:
+            group["summary"] = [
+                {
+                    **values,
+                    "aov": float(sales / orders),
+                    "dated": dated,
+                    "delayed": delayed,
+                }
+            ]
+            group["service"] = [{"rating": on}, {"rating": late}]
+    for row in report["categories"]:
+        group = result[row["category"]]
+        assert group["summary"][0]["sales"] == row["sales"]
+        months = group["months"]
+        assert (
+            sum(m["orders"] for m in months.values()) == group["summary"][0]["orders"]
+        )
+        group["months"] = [
+            {"month": m["month"], **months.get(m["month"], {"orders": 0, "sales": 0})}
+            for m in report["months"]
+        ]
+    return result
+
+
+category_reports = {}
 reports = {}
 for label, (start, end) in periods.items():
     db.execute(
@@ -59,6 +97,7 @@ for label, (start, end) in periods.items():
         report[key] = json.loads(
             db.sql(query).df().to_json(orient="records", double_precision=4)
         )
+    category_reports[label] = category_overview(report)
     totals = report["summary"][0]
     assert round(sum(r["sales"] for r in report["categories"]), 2) == totals["sales"]
     assert sum(r["buyers"] for r in report["segments"]) == totals["buyers"]
@@ -72,3 +111,6 @@ for label, (start, end) in periods.items():
 
 output = {"periods": reports, "assistant": assistant.index()}
 Path("public/data.json").write_text(json.dumps(output, ensure_ascii=False))
+Path("public/categories.json").write_text(
+    json.dumps(category_reports, separators=(",", ":"), ensure_ascii=False)
+)

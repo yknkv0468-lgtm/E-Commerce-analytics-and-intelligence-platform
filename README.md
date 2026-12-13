@@ -6,6 +6,8 @@
 
 [Explore customer segments](https://olist-sales-delivery.vercel.app/#segments) · [Estimate delivery risk](https://olist-sales-delivery.vercel.app/#risk) · [Ask the dashboard](https://olist-sales-delivery.vercel.app/#ask)
 
+Use **All categories** in Overview or choose a category to filter the cards, monthly sales and orders, delivery ratings, and CSV export. The category view ranks buyer states. [Category SQL](sql/category_overview.sql) counts each delivered order once per matching category and sums only matching items. Mixed orders can appear in several categories, so order counts are not additive. Other tabs remain independent of this filter.
+
 ![Sales overview](data/overview.png)
 
 ## Notebooks
